@@ -186,9 +186,11 @@
     }
 
     (o.markers || []).forEach((mk) => {
-      if (mk.x < x0 || mk.x > x1) return;
-      svgEl('line', { x1: X(mk.x), x2: X(mk.x), y1: m.t, y2: H - m.b, class: 'marker' }, svg);
-      const t = svgEl('text', { x: X(mk.x) + 5, y: m.t + 10, class: 'ref-label' }, svg);
+      // Un repère juste avant le début de l'axe (ex. début de phase le matin de la 1re pesée) est ramené au bord
+      const xm = mk.x < x0 && x0 - mk.x < 3 * DAY ? x0 : mk.x;
+      if (xm < x0 || xm > x1) return;
+      if (xm > x0) svgEl('line', { x1: X(xm), x2: X(xm), y1: m.t, y2: H - m.b, class: 'marker' }, svg);
+      const t = svgEl('text', { x: X(xm) + 5, y: m.t + 10, class: 'ref-label' }, svg);
       t.textContent = mk.label;
     });
     paths.forEach((pa) => {

@@ -119,15 +119,67 @@
 
   /** Trajectoire cible, repère de début de phase et fin d'axe du graphique de poids. */
   function weightOverlay(m, from, now) {
-    const p = m.phase, o = { paths: [], markers: [], refLines: [], xEnd: now };
-    if (!p || p.cible === null) return o;
-    if (p.fin && p.depart !== null) {
+    const o = { paths: [], markers: [], refLines: [], xEnd: now };
+    // Chaque phase : un repère à son début et sa trajectoire du poids de départ jusqu'à l'objectif
+    m.phases.forEach((p) => {
+      if (p.cible === null) return;
+      if (p.fin && p.depart !== null) {
+        o.paths.push({ points: [{ x: p.debut, y: p.depart }, { x: p.fin, y: p.cible }], label: 'Trajectoire cible', endLabel: 'Objectif' });
+        o.markers.push({ x: p.debut, label: p.phase });
+      } else if (p === m.phase) o.refLines.push({ y: p.cible, label: 'Objectif' });
+    });
+    const p = m.phase;
+    if (p && p.fin && p.fin > now) {
       const span = isFinite(from) ? Math.max(30 * DAY, (now - from) * 0.5) : Infinity;
       o.xEnd = Math.max(now, Math.min(p.fin, now + span));
-      o.paths.push({ points: [{ x: p.debut, y: p.depart }, { x: p.fin, y: p.cible }], label: 'Trajectoire cible', endLabel: 'Objectif' });
-      o.markers.push({ x: p.debut, label: `Début ${p.phase.toLowerCase()}` });
-    } else o.refLines.push({ y: p.cible, label: 'Objectif' });
+    }
     return o;
+  }
+
+  /** Bilan d'une phase : résultat, rythme réel, composition, séances. */
+  function phaseStats(m, p, now) {
+    const end = p.fin && p.fin < now ? p.fin : now;
+    const done = !!(p.fin && p.fin < now);
+    const w = m.weights.filter((x) => x.t >= GT.dayStart(p.debut) && x.t < GT.dayStart(end) + DAY);
+    const first = w[0] || null, last = w[w.length - 1] || null;
+    const best = w.length ? (p.dir > 0 ? w.reduce((a, b) => (b.poids > a.poids ? b : a)) : w.reduce((a, b) => (b.poids < a.poids ? b : a))) : null;
+    const reached = !!(best && p.cible !== null && (p.dir > 0 ? best.poids >= p.cible : best.poids <= p.cible));
+    const weeks = Math.max(1 / 7, (end - p.debut) / (7 * DAY));
+    const S = m.sessions.filter((s) => s.start >= GT.dayStart(p.debut) && s.start < GT.dayStart(end) + DAY);
+    const comp = (k) => (first && last && first[k] !== null && last[k] !== null && first !== last ? last[k] - first[k] : null);
+    return {
+      done, first, last, best, reached, weeks, sessions: S.length, perWeek: S.length / weeks,
+      change: first && last && p.depart !== null ? last.poids - p.depart : null,
+      rate: first && last && last !== first ? (last.poids - first.poids) / Math.max(1 / 7, (last.t - first.t) / (7 * DAY)) : null,
+      fat: comp('graisseKg'), lean: comp('maigre'),
+    };
+  }
+
+  function phasesSection(root) {
+    const m = state.model, now = GT.nowNaive();
+    const list = m.phases.filter((p) => p.cible !== null && p.debut <= now);
+    if (!list.length) return;
+    h('h2', 'section-title', 'Tes objectifs, période par période', root);
+    const grid = h('div', 'grid two', null, root);
+    [...list].reverse().forEach((p) => {
+      const st = phaseStats(m, p, now);
+      const status = st.reached ? 'Objectif atteint 🏆' : st.done ? (st.best ? `${Math.abs(p.cible - st.best.poids) < 1 ? 'Presque : à' : 'À'} ${fmt(Math.abs(p.cible - st.best.poids), 1)} kg de l’objectif` : 'Terminée') : 'En cours';
+      const c = card(grid, { title: `${p.phase} · ${GT.fmtDate(p.debut)} → ${p.fin ? GT.fmtDate(p.fin) : '…'}`, sub: p.notes || '' });
+      const head = c.parentElement.querySelector('.card-head');
+      h('span', 'pill' + (st.reached ? ' gold' : ''), status, head);
+      const dl = h('dl', 'facts', null, c);
+      const row = (k, v) => { h('dt', null, k, dl); h('dd', null, v, dl); };
+      row('Objectif', `${p.depart !== null ? fmt(p.depart, 1) + ' → ' : ''}${fmt(p.cible, 1)} kg${p.rythme !== null ? ` (${GT.fmtSigned(p.rythme, 2)} kg/sem. visés)` : ''}`);
+      if (st.last) row(st.done ? 'Résultat' : 'Aujourd’hui', `${fmt(st.last.poids, 1)} kg le ${GT.fmtDate(st.last.t)}${st.change !== null ? ` (${GT.fmtSigned(st.change)} kg)` : ''}`);
+      if (st.best && st.best !== st.last) row(p.dir > 0 ? 'Poids le plus haut' : 'Poids le plus bas', `${fmt(st.best.poids, 1)} kg le ${GT.fmtDate(st.best.t)}`);
+      if (st.rate !== null) row('Rythme réel', `${GT.fmtSigned(st.rate, 2)} kg/sem.`);
+      if (st.fat !== null || st.lean !== null) row('Composition', `graisse ${GT.fmtSigned(st.fat)} kg · masse maigre ${GT.fmtSigned(st.lean)} kg`);
+      row('Séances', `${fmt(st.sessions)} (${fmt(st.perWeek, 1)} par semaine${p.seances ? `, objectif ${p.seances}` : ''})`);
+      if (!st.done && p.cible !== null && st.last) {
+        const gs = goalState(m, st.last.poids);
+        if (gs && gs.p === p) meter(c, gs.frac, 'Progression de la phase');
+      }
+    });
   }
   const lastMeasure = (m, key) => { const ms = m.mesures.filter((x) => x[key] !== null); return ms.length ? ms[ms.length - 1] : null; };
 
@@ -425,7 +477,7 @@
     const xDomain = [Math.min(f.t, isFinite(from) ? from : f.t), Math.max(l.t, ov.xEnd)];
     const xData = [xDomain[0], Math.max(l.t, now)];
     const wc = card(root, {
-      title: 'Évolution du poids', sub: m.phase && m.phase.fin ? 'kg · la ligne pointillée montre la trajectoire visée pour la phase en cours' : 'kg · une mesure par pesée',
+      title: 'Évolution du poids', sub: m.phases.some((p) => p.fin) ? 'kg · les pointillés montrent la trajectoire visée pour chaque objectif' : 'kg · une mesure par pesée',
       table: () => ({ cols: [{ label: 'Date', get: (x) => GT.fmtDate(x.t) }, { label: 'Heure', get: (x) => GT.fmtDate(x.t, 'time') }, { label: 'Poids (kg)', num: true, get: (x) => fmt(x.poids, 1) }], rows: [...w].reverse() }),
     });
     draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: w.map((x) => ({ x: x.t, y: x.poids })), area: false }], unit: 'kg', refLines: ov.refLines, paths: ov.paths, markers: ov.markers, xDomain, height: 300 });
@@ -459,6 +511,7 @@
       draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: dec, unit, height: 160, xDomain: xData, endLabel: false, maxDots: 40, tipDate: (t) => GT.fmtDate(t) });
     });
 
+    phasesSection(root);
     mensurations(root, from, now);
 
     const tc = card(root, { title: 'Toutes les pesées', sub: 'de la plus récente à la plus ancienne' });
