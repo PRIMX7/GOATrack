@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>GOATrack</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐐</text></svg>">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#accueil" aria-label="GOATrack, accueil">
+        <span class="brand-mark" aria-hidden="true">🐐</span>
+        <span class="brand-name">GOA<span>Track</span></span>
+      </a>
+      <span id="level-chip" class="level-chip" hidden></span>
+      <button id="theme-btn" class="icon-btn" type="button" aria-label="Changer de thème">🌙</button>
+    </div>
+    <nav id="tabs" class="tabs" aria-label="Sections"></nav>
+  </header>
+
+  <main id="main" class="main"></main>
+
+  <dialog id="session-dialog" class="dialog" aria-label="Détail de la séance">
+    <button class="icon-btn dialog-close" type="button" aria-label="Fermer">✕</button>
+    <div class="dialog-body"></div>
+  </dialog>
+
+  <noscript><p class="main">GOATrack a besoin de JavaScript pour fonctionner.</p></noscript>
+  <script src="js/xlsx-reader.js"></script>
+  <script src="js/model.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

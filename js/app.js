@@ -1,0 +1,791 @@
+/* GOATrack — interface : onglets, vues, import du fichier. */
+(function () {
+  'use strict';
+  const GT = window.GT;
+  const h = GT.h, fmt = GT.fmt, DAY = GT.DAY;
+
+  const TABS = [
+    ['accueil', 'Accueil'], ['poids', 'Poids'], ['seances', 'Séances'],
+    ['exercices', 'Exercices'], ['goat', 'Niveau GOAT'], ['donnees', 'Données'],
+  ];
+  const RANGES = [['3m', '3 mois', 3], ['6m', '6 mois', 6], ['1a', '1 an', 12], ['tout', 'Tout', null]];
+  const MAIN_GROUPS = ['Pectoraux', 'Dos', 'Jambes', 'Épaules', 'Biceps', 'Triceps'];
+
+  const state = {
+    model: null, meta: null, tab: 'accueil',
+    poidsRange: 'tout', seancesRange: '1a', seancesCat: '', exo: null, recGroup: '', sessionsShown: 30,
+  };
+
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const C = () => ({ s1: css('--series-1'), s2: css('--series-2'), s3: css('--series-3') });
+  const $main = () => document.getElementById('main');
+  // Les graphiques se dessinent une fois la mise en page terminée (largeur exacte des cartes)
+  let queue = [];
+  const draw = (fn, el, opts) => queue.push(() => fn(el, opts));
+  const kgOrT = (v) => (Math.abs(v) >= 1000 ? `${fmt(v / 1000, 1)} t` : `${fmt(v)} kg`);
+
+  /* ---------- Petits composants ---------- */
+  function card(parent, { title, sub, cls, table, legend } = {}) {
+    const el = h('section', 'card' + (cls ? ' ' + cls : ''), null, parent);
+    const head = h('header', 'card-head', null, el);
+    const titles = h('div', null, null, head);
+    if (title) h('h3', null, title, titles);
+    if (sub) h('p', 'sub', sub, titles);
+    const body = h('div', 'card-body', null, el);
+    if (legend) {
+      const lg = h('div', 'legend', null, el);
+      el.insertBefore(lg, body);
+      legend.forEach((l) => { const it = h('span', 'legend-item', null, lg); const k = h('span', 'legend-key' + (l.dash ? ' dash' : ''), null, it); k.style.background = l.dash ? '' : l.color; h('span', null, l.name, it); });
+    }
+    if (table) {
+      const btn = h('button', 'ghost small', 'Tableau', head);
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', 'false');
+      const tbl = h('div', 'card-table', null, el);
+      tbl.hidden = true;
+      btn.addEventListener('click', () => {
+        const show = tbl.hidden;
+        if (show && !tbl.childElementCount) { const t = table(); GT.table(tbl, t.cols, t.rows); }
+        tbl.hidden = !show;
+        body.hidden = show;
+        btn.textContent = show ? 'Graphique' : 'Tableau';
+        btn.setAttribute('aria-pressed', String(show));
+      });
+    }
+    return body;
+  }
+
+  function tile(parent, { label, value, unit, delta, good, note }) {
+    const el = h('div', 'tile', null, parent);
+    h('div', 'tile-label', label, el);
+    const v = h('div', 'tile-value', null, el);
+    h('span', null, value, v);
+    if (unit) h('span', 'unit', unit, v);
+    if (delta) {
+      const cls = good === true ? 'good' : good === false ? 'bad' : 'neutral';
+      h('div', 'tile-delta ' + cls, delta, el);
+    }
+    if (note) h('div', 'tile-note', note, el);
+    return el;
+  }
+
+  function meter(parent, frac, label) {
+    const wrap = h('div', 'meter', null, parent);
+    wrap.setAttribute('role', 'progressbar');
+    wrap.setAttribute('aria-valuemin', '0');
+    wrap.setAttribute('aria-valuemax', '100');
+    wrap.setAttribute('aria-valuenow', String(Math.round(frac * 100)));
+    if (label) wrap.setAttribute('aria-label', label);
+    const f = h('div', 'meter-fill', null, wrap);
+    f.style.width = Math.max(0, Math.min(1, frac)) * 100 + '%';
+    return wrap;
+  }
+
+  function segmented(parent, options, value, onChange, label) {
+    const g = h('div', 'segmented', null, parent);
+    g.setAttribute('role', 'group');
+    if (label) g.setAttribute('aria-label', label);
+    options.forEach(([k, l]) => {
+      const b = h('button', k === value ? 'on' : '', l, g);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(k === value));
+      b.addEventListener('click', () => onChange(k));
+    });
+    return g;
+  }
+
+  function rangeStart(key, now) {
+    const r = RANGES.find((x) => x[0] === key);
+    return r && r[2] ? GT.addMonths(now, -r[2]) : -Infinity;
+  }
+
+  const plural = (n, one, many) => `${fmt(n)} ${n > 1 ? many : one}`;
+  const daysAgo = (t, now) => {
+    const d = Math.floor((GT.dayStart(now) - GT.dayStart(t)) / DAY);
+    return d <= 0 ? "aujourd'hui" : d === 1 ? 'hier' : `il y a ${d} jours`;
+  };
+  const minToH = (min) => (min >= 60 ? `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, '0')}` : `${Math.round(min)} min`);
+
+  /* ---------- À retenir ---------- */
+  function insights(m) {
+    const out = [];
+    const now = GT.nowNaive();
+    const w = m.weights;
+    if (w.length) {
+      const f = w[0], l = w[w.length - 1];
+      const d = l.poids - f.poids;
+      out.push({ icon: d <= 0 ? '📉' : '📈', text: `${GT.fmtSigned(d)} kg depuis la première pesée du ${GT.fmtDate(f.t)} (${fmt(f.poids, 1)} → ${fmt(l.poids, 1)} kg).` });
+      if (l.objectif) {
+        const r = l.poids - l.objectif;
+        out.push(r > 0
+          ? { icon: '🎯', text: `Plus que ${fmt(r, 1)} kg pour atteindre ton objectif de ${fmt(l.objectif, 1)} kg.` }
+          : { icon: '🏆', text: `Objectif de ${fmt(l.objectif, 1)} kg atteint : tu es ${fmt(-r, 1)} kg en dessous.` });
+      }
+      if ([f.graissePct, l.graissePct, f.maigre, l.maigre].every((v) => v !== null)) {
+        out.push({ icon: '🧬', text: `Depuis la première pesée : graisse ${GT.fmtSigned(l.graissePct - f.graissePct)} point (${GT.fmtSigned(l.graisseKg - f.graisseKg)} kg), masse maigre ${GT.fmtSigned(l.maigre - f.maigre)} kg.` });
+      }
+      const days = Math.floor((now - l.t) / DAY);
+      if (days >= 14) out.push({ icon: '⚖️', warn: true, text: `Dernière pesée il y a ${days} jours : pèse-toi pour garder la courbe à jour.` });
+    }
+    const S = m.sessions;
+    if (S.length) {
+      const last = S[S.length - 1];
+      const gap = Math.floor((GT.dayStart(now) - GT.dayStart(last.start)) / DAY);
+      if (gap >= 7) out.push({ icon: '⏰', warn: true, text: `Aucune séance depuis ${gap} jours (dernière : ${last.titre}, le ${GT.fmtDate(last.start)}).` });
+      const recent = S.filter((s) => s.start > now - 28 * DAY).length;
+      const before = S.filter((s) => s.start > now - 365 * DAY && s.start <= now - 28 * DAY);
+      if (before.length) {
+        const weeksBefore = Math.max(1, (Math.min(365, (now - S[0].start) / DAY) - 28) / 7);
+        const rate = before.length / weeksBefore;
+        out.push({ icon: '📅', text: `4 dernières semaines : ${plural(recent, 'séance', 'séances')} (${fmt(recent / 4, 1)} par semaine), contre ${fmt(rate, 1)} par semaine sur le reste de l'année.` });
+      }
+      const st = m.goat.streak;
+      if (st.current >= 2) out.push({ icon: '🔥', text: `${st.current} semaines d'affilée avec au moins une séance (record : ${st.best}).` });
+      const per = {};
+      MAIN_GROUPS.forEach((g) => (per[g] = 0));
+      S.filter((s) => s.start > now - 30 * DAY).forEach((s) => s.sets.forEach((x) => { if (x.type !== 'échauffement' && per[x.groupe] !== undefined) per[x.groupe]++; }));
+      const ranked = Object.entries(per).sort((a, b) => a[1] - b[1]);
+      if (ranked[ranked.length - 1][1] > 0) {
+        out.push({ icon: '🦵', text: `Groupe le moins travaillé sur 30 jours : ${ranked[0][0]} (${plural(ranked[0][1], 'série', 'séries')} de travail, contre ${ranked[ranked.length - 1][1]} pour ${ranked[ranked.length - 1][0]}).` });
+      }
+      const prs = m.prs.filter((p) => p.t > now - 30 * DAY);
+      if (prs.length) {
+        const top = prs.reduce((a, b) => (b.value / b.prev > a.value / a.prev ? b : a));
+        out.push({ icon: '📈', text: `${plural(prs.length, 'record battu', 'records battus')} sur 30 jours. Le plus gros : ${top.exercice}, 1RM estimé ${fmt(top.value, 1)} kg (${GT.fmtSigned(top.value - top.prev)} kg).` });
+      }
+    }
+    return out;
+  }
+
+  /* ---------- Fenêtre de détail d'une séance ---------- */
+  function openSession(id) {
+    const s = state.model.byId.get(id);
+    if (!s) return;
+    const dlg = document.getElementById('session-dialog');
+    const box = dlg.querySelector('.dialog-body');
+    box.replaceChildren();
+    h('p', 'eyebrow', s.categorie, box);
+    h('h2', null, s.titre || 'Séance', box);
+    h('p', 'sub', `${GT.fmtDate(s.start, 'long')} · ${GT.fmtDate(s.start, 'time')}${s.end ? ' – ' + GT.fmtDate(s.end, 'time') : ''}`, box);
+    if (s.description) h('p', 'quote', s.description, box);
+    const tiles = h('div', 'tiles compact', null, box);
+    tile(tiles, { label: 'Durée', value: s.duree !== null ? minToH(s.duree) : '–' });
+    tile(tiles, { label: 'Exercices', value: fmt(s.exercices) });
+    tile(tiles, { label: 'Séries', value: fmt(s.series), note: `${s.echec} à l'échec` });
+    tile(tiles, { label: 'Volume', value: kgOrT(s.volume) });
+    if (s.distance) tile(tiles, { label: 'Distance', value: fmt(s.distance, 2), unit: 'km' });
+    const prs = state.model.prs.filter((p) => p.sid === s.id);
+    if (prs.length) {
+      const p = h('div', 'pr-strip', null, box);
+      h('strong', null, `🏆 ${plural(prs.length, 'record', 'records')} : `, p);
+      h('span', null, prs.map((r) => `${r.exercice} (${fmt(r.value, 1)} kg)`).join(' · '), p);
+    }
+    const byExo = new Map();
+    s.sets.forEach((x) => { if (!byExo.has(x.exercice)) byExo.set(x.exercice, []); byExo.get(x.exercice).push(x); });
+    byExo.forEach((sets, name) => {
+      const block = h('div', 'exo-block', null, box);
+      const hd = h('div', 'exo-head', null, block);
+      h('h4', null, name, hd);
+      h('span', 'pill', sets[0].groupe, hd);
+      const note = sets.find((x) => x.note);
+      if (note) h('p', 'quote small', note.note, block);
+      const cols = [
+        { label: 'Série', get: (x) => (x.n !== null ? x.n + 1 : '') },
+        { label: 'Type', get: 'type' },
+        { label: 'Charge', num: true, get: (x) => (x.charge !== null ? fmt(x.charge, x.charge % 1 ? 1 : 0) + ' kg' : '') },
+        { label: 'Reps', num: true, get: (x) => (x.reps !== null ? fmt(x.reps) : '') },
+        { label: 'Distance', num: true, get: (x) => (x.distance ? fmt(x.distance, 2) + ' km' : '') },
+        { label: 'Durée', num: true, get: (x) => (x.duree ? minToH(x.duree / 60) : '') },
+        { label: '1RM estimé', num: true, get: (x) => (x.e1rm !== null ? fmt(x.e1rm, 1) + ' kg' : '') },
+      ];
+      // Ne garder que les colonnes remplies pour cet exercice
+      GT.table(block, cols.filter((c, i) => i < 2 || sets.some((x) => c.get(x) !== '')), sets);
+    });
+    dlg.showModal();
+  }
+
+  function sessionList(parent, sessions) {
+    const ul = h('ul', 'list', null, parent);
+    sessions.forEach((s) => {
+      const li = h('li', null, null, ul);
+      const b = h('button', 'list-item', null, li);
+      b.type = 'button';
+      const l = h('span', 'li-main', null, b);
+      h('strong', null, s.titre || 'Séance', l);
+      h('span', 'muted', `${GT.fmtDate(s.start, 'day')} · ${s.duree !== null ? minToH(s.duree) : '–'} · ${plural(s.series, 'série', 'séries')}`, l);
+      h('span', 'li-side', kgOrT(s.volume), b);
+      b.addEventListener('click', () => openSession(s.id));
+    });
+  }
+
+  /* ---------- Vue : Accueil ---------- */
+  function viewAccueil(root) {
+    const m = state.model, g = m.goat, w = m.weights, now = GT.nowNaive(), col = C();
+    const top = h('div', 'grid hero-grid', null, root);
+
+    const pc = card(top, { title: 'Poids actuel', cls: 'hero-card' });
+    if (w.length) {
+      const l = w[w.length - 1], f = w[0];
+      const hv = h('div', 'hero', null, pc);
+      h('span', 'hero-value', fmt(l.poids, 1), hv);
+      h('span', 'hero-unit', 'kg', hv);
+      h('p', 'sub', `Pesée ${daysAgo(l.t, now)} (${GT.fmtDate(l.t, 'day')}, ${GT.fmtDate(l.t, 'time')})`, pc);
+      const row = h('div', 'kv', null, pc);
+      const kv = (k, v, cls) => { const d = h('div', null, null, row); h('span', 'muted', k, d); h('strong', cls || '', v, d); };
+      kv('Depuis le début', GT.fmtSigned(l.poids - f.poids) + ' kg', l.poids <= f.poids ? 'good' : '');
+      const prev = [...w].reverse().find((x) => x.t <= l.t - 28 * DAY);
+      if (prev) kv('Sur 1 mois', GT.fmtSigned(l.poids - prev.poids) + ' kg');
+      kv('Graisse', l.graissePct !== null ? fmt(l.graissePct, 1) + ' %' : '–');
+      if (l.objectif) {
+        const start = Math.max(...w.map((x) => x.poids));
+        const frac = start > l.objectif ? (start - l.poids) / (start - l.objectif) : 1;
+        const og = h('div', 'goal', null, pc);
+        const lab = h('div', 'goal-label', null, og);
+        h('span', null, `Objectif ${fmt(l.objectif, 1)} kg`, lab);
+        h('strong', null, l.poids > l.objectif ? `encore ${fmt(l.poids - l.objectif, 1)} kg` : 'atteint 🏆', lab);
+        meter(og, frac, 'Progression vers l’objectif de poids');
+        h('p', 'tiny muted', `${fmt(Math.min(1, frac) * 100)} % du chemin depuis ton poids max (${fmt(start, 1)} kg)`, og);
+      }
+    } else h('p', 'empty', 'Aucune pesée pour l’instant.', pc);
+
+    const lc = card(top, { title: 'Ton niveau', cls: 'hero-card level-card' });
+    levelBlock(lc, g, true);
+
+    const tiles = h('div', 'tiles', null, root);
+    const S = m.sessions;
+    const wk = GT.weekStart(now);
+    const thisWeek = S.filter((s) => s.start >= wk).length;
+    const avg12 = S.filter((s) => s.start >= wk - 12 * 7 * DAY && s.start < wk).length / 12;
+    tile(tiles, { label: 'Cette semaine', value: fmt(thisWeek), unit: thisWeek > 1 ? 'séances' : 'séance', note: `moyenne sur 12 semaines : ${fmt(avg12, 1)}` });
+    const ms = GT.monthStart(now);
+    const thisMonth = S.filter((s) => s.start >= ms);
+    tile(tiles, { label: 'Ce mois-ci', value: fmt(thisMonth.length), unit: thisMonth.length > 1 ? 'séances' : 'séance', note: `${kgOrT(thisMonth.reduce((a, s) => a + s.volume, 0))} soulevés` });
+    tile(tiles, { label: 'Série en cours', value: fmt(g.streak.current), unit: 'sem.', note: `record : ${g.streak.best} semaines d'affilée` });
+    tile(tiles, { label: 'Séances au total', value: fmt(S.length), note: S.length ? `depuis le ${GT.fmtDate(S[0].start)}` : '' });
+    tile(tiles, { label: 'Poids soulevé', value: GT.fmt(g.volume / 1000, 0), unit: 'tonnes', note: 'échauffement compris' });
+    tile(tiles, { label: "Temps d'entraînement", value: fmt(g.minutes / 60, 0), unit: 'heures', note: `${plural(g.series, 'série', 'séries')}` });
+
+    const ins = insights(m);
+    if (ins.length) {
+      const ic = card(root, { title: 'À retenir' });
+      const ul = h('ul', 'insights', null, ic);
+      ins.forEach((i) => { const li = h('li', i.warn ? 'warn' : '', null, ul); h('span', 'ins-icon', i.icon, li).setAttribute('aria-hidden', 'true'); h('span', null, i.text, li); });
+    }
+
+    const grid = h('div', 'grid two', null, root);
+    const yearAgo = GT.addMonths(now, -12);
+    const wpts = w.filter((x) => x.t >= yearAgo).map((x) => ({ x: x.t, y: x.poids }));
+    const obj = w.length ? w[w.length - 1].objectif : null;
+    const wc = card(grid, {
+      title: 'Poids sur 12 mois', sub: 'kg, une mesure par pesée',
+      table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: 'Poids (kg)', num: true, get: (p) => fmt(p.y, 1) }], rows: [...wpts].reverse() }),
+    });
+    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: wpts }], unit: 'kg', refLines: obj ? [{ y: obj, label: 'Objectif' }] : [], gapDays: 60, gapLabel: 'aucune pesée', xDomain: [yearAgo, now], height: 230 });
+
+    const weeks = [];
+    for (let i = 11; i >= 0; i--) {
+      const ws = wk - i * 7 * DAY;
+      const n = S.filter((s) => s.start >= ws && s.start < ws + 7 * DAY);
+      weeks.push({ label: `Semaine du ${GT.fmtDate(ws, 'day')}`, short: GT.fmtDate(ws, 'day').replace('.', ''), value: n.length, tip: `${plural(n.length, 'séance', 'séances')} · ${kgOrT(n.reduce((a, s) => a + s.volume, 0))}` });
+    }
+    const sc = card(grid, {
+      title: 'Séances par semaine', sub: '12 dernières semaines',
+      table: () => ({ cols: [{ label: 'Semaine', get: 'label' }, { label: 'Séances', num: true, get: 'value' }, { label: 'Détail', get: 'tip' }], rows: [...weeks].reverse() }),
+    });
+    draw(GT.columnChart, sc, { data: weeks, color: col.s1, yFmt: (v) => fmt(v), height: 230, avgLine: { y: avg12, label: 'Moyenne', fmt: (v) => fmt(v, 1) } });
+
+    const lists = h('div', 'grid two', null, root);
+    const lsc = card(lists, { title: 'Dernières séances' });
+    sessionList(lsc, [...S].reverse().slice(0, 6));
+    const prc = card(lists, { title: 'Derniers records', sub: '1RM estimé : la charge que tu pourrais soulever une seule fois' });
+    const ul = h('ul', 'list', null, prc);
+    [...m.prs].reverse().slice(0, 6).forEach((p) => {
+      const li = h('li', null, null, ul);
+      const b = h('button', 'list-item', null, li);
+      b.type = 'button';
+      const l = h('span', 'li-main', null, b);
+      h('strong', null, p.exercice, l);
+      h('span', 'muted', `${GT.fmtDate(p.t, 'day')} · ${fmt(p.set.charge, p.set.charge % 1 ? 1 : 0)} kg × ${p.set.reps}`, l);
+      h('span', 'li-side', `${fmt(p.value, 1)} kg`, b);
+      h('span', 'li-delta good', GT.fmtSigned(p.value - p.prev) + ' kg', b);
+      b.addEventListener('click', () => { state.exo = p.exercice; go('exercices'); });
+    });
+    if (!m.prs.length) h('p', 'empty', 'Pas encore de record.', prc);
+  }
+
+  function levelBlock(parent, g, compact) {
+    const top = h('div', 'level-top', null, parent);
+    h('span', 'level-name', g.level.name, top);
+    h('span', 'level-xp', `${fmt(g.xp)} XP`, top);
+    h('p', 'level-tag', g.level.tag, parent);
+    if (g.next) {
+      meter(parent, g.progress, 'Progression vers le niveau suivant').classList.add('gold');
+      h('p', 'tiny muted', `${fmt(g.next.xp - g.xp)} XP avant ${g.next.name}`, parent);
+    } else h('p', 'tiny', 'Niveau maximum atteint. Respect.', parent);
+    if (compact) {
+      const done = g.badges.filter((b) => b.done).length;
+      const a = h('button', 'link', `${done}/${g.badges.length} badges débloqués →`, parent);
+      a.type = 'button';
+      a.addEventListener('click', () => go('goat'));
+    }
+  }
+
+  /* ---------- Vue : Poids ---------- */
+  function viewPoids(root) {
+    const m = state.model, now = GT.nowNaive(), col = C();
+    const filters = h('div', 'filters', null, root);
+    segmented(filters, RANGES, state.poidsRange, (k) => { state.poidsRange = k; render(); }, 'Période');
+    const from = rangeStart(state.poidsRange, now);
+    const w = m.weights.filter((x) => x.t >= from);
+    if (!w.length) { h('p', 'empty card', 'Aucune pesée sur cette période.', root); return; }
+    const f = w[0], l = w[w.length - 1];
+    const lo = w.reduce((a, b) => (b.poids < a.poids ? b : a)), hi = w.reduce((a, b) => (b.poids > a.poids ? b : a));
+    const tiles = h('div', 'tiles', null, root);
+    tile(tiles, { label: 'Dernière pesée', value: fmt(l.poids, 1), unit: 'kg', note: GT.fmtDate(l.t) });
+    tile(tiles, { label: 'Variation sur la période', value: GT.fmtSigned(l.poids - f.poids), unit: 'kg', note: `depuis le ${GT.fmtDate(f.t)}` });
+    tile(tiles, { label: 'Plus bas', value: fmt(lo.poids, 1), unit: 'kg', note: GT.fmtDate(lo.t) });
+    tile(tiles, { label: 'Plus haut', value: fmt(hi.poids, 1), unit: 'kg', note: GT.fmtDate(hi.t) });
+    tile(tiles, { label: 'Moyenne', value: fmt(w.reduce((a, b) => a + b.poids, 0) / w.length, 1), unit: 'kg', note: plural(w.length, 'pesée', 'pesées') });
+    if (l.objectif) tile(tiles, { label: 'Objectif', value: fmt(l.objectif, 1), unit: 'kg', note: l.poids > l.objectif ? `encore ${fmt(l.poids - l.objectif, 1)} kg` : 'atteint 🏆' });
+
+    const xDomain = [Math.min(f.t, isFinite(from) ? from : f.t), Math.max(l.t, now)];
+    const wc = card(root, {
+      title: 'Évolution du poids', sub: 'kg · les zones grisées sont des périodes sans pesée',
+      table: () => ({ cols: [{ label: 'Date', get: (x) => GT.fmtDate(x.t) }, { label: 'Heure', get: (x) => GT.fmtDate(x.t, 'time') }, { label: 'Poids (kg)', num: true, get: (x) => fmt(x.poids, 1) }], rows: [...w].reverse() }),
+    });
+    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: w.map((x) => ({ x: x.t, y: x.poids })), area: false }], unit: 'kg', refLines: l.objectif ? [{ y: l.objectif, label: 'Objectif' }] : [], gapDays: 60, gapLabel: 'aucune pesée', xDomain, height: 300 });
+
+    h('h2', 'section-title', 'Composition corporelle', root);
+    h('p', 'section-sub', 'Mesures de ta balance (impédancemètre). Elles varient avec l’hydratation : regarde la tendance, pas une pesée isolée.', root);
+    const grid = h('div', 'grid multiples', null, root);
+    const METRICS = [
+      ['graissePct', 'Graisse', '%', 1, false],
+      ['graisseKg', 'Masse grasse', 'kg', 1, false],
+      ['maigre', 'Masse maigre', 'kg', 1, true],
+      ['msqKg', 'Muscle squelettique', 'kg', 1, true],
+      ['eauPct', 'Eau', '%', 1, null],
+      ['imc', 'IMC', '', 1, null],
+      ['metab', 'Métabolisme de base', 'kcal', 0, null],
+      ['ageMetab', 'Âge métabolique', 'ans', 0, false],
+      ['obesite', "Degré d'obésité", '%', 1, null],
+      ['prot', 'Protéines', '%', 1, null],
+    ];
+    METRICS.forEach(([k, name, unit, dec, upGood]) => {
+      const pts = w.filter((x) => x[k] !== null && x[k] !== undefined).map((x) => ({ x: x.t, y: x[k] }));
+      if (!pts.length) return;
+      const d = pts[pts.length - 1].y - pts[0].y;
+      const good = upGood === null || Math.abs(d) < 1e-9 ? null : (d > 0) === upGood;
+      const c = card(grid, {
+        title: name, sub: `${fmt(pts[pts.length - 1].y, dec)} ${unit}`.trim(),
+        table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: `${name}${unit ? ' (' + unit + ')' : ''}`, num: true, get: (p) => fmt(p.y, dec) }], rows: [...pts].reverse() }),
+      });
+      const dl = h('p', 'mini-delta ' + (good === true ? 'good' : good === false ? 'bad' : 'neutral'), `${GT.fmtSigned(d, dec)} ${unit === '%' ? 'pt' : unit} sur la période`.replace('  ', ' '), c.parentElement.querySelector('.card-head div'));
+      dl.title = good === null ? '' : good ? 'dans le bon sens' : 'dans le mauvais sens';
+      draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: dec, unit, height: 160, gapDays: 60, gapLabel: '', xDomain, endLabel: false, maxDots: 40, tipDate: (t) => GT.fmtDate(t) });
+    });
+
+    const tc = card(root, { title: 'Toutes les pesées', sub: 'de la plus récente à la plus ancienne' });
+    GT.table(tc, [
+      { label: 'Date', get: (x) => GT.fmtDate(x.t) }, { label: 'Heure', get: (x) => GT.fmtDate(x.t, 'time') },
+      { label: 'Poids', num: true, get: (x) => fmt(x.poids, 1) }, { label: 'IMC', num: true, get: (x) => fmt(x.imc, 1) },
+      { label: 'Graisse %', num: true, get: (x) => fmt(x.graissePct, 1) }, { label: 'Masse maigre', num: true, get: (x) => fmt(x.maigre, 1) },
+      { label: 'Muscle squel. kg', num: true, get: (x) => fmt(x.msqKg, 1) }, { label: 'Eau %', num: true, get: (x) => fmt(x.eauPct, 1) },
+      { label: 'Métab. kcal', num: true, get: (x) => fmt(x.metab) }, { label: 'Âge métab.', num: true, get: (x) => fmt(x.ageMetab) },
+      { label: 'Obésité %', num: true, get: (x) => fmt(x.obesite, 2) },
+    ], [...w].reverse());
+  }
+
+  /* ---------- Vue : Séances ---------- */
+  function viewSeances(root) {
+    const m = state.model, now = GT.nowNaive(), col = C();
+    const filters = h('div', 'filters', null, root);
+    segmented(filters, RANGES, state.seancesRange, (k) => { state.seancesRange = k; state.sessionsShown = 30; render(); }, 'Période');
+    const cats = [...new Set(m.sessions.map((s) => s.categorie))].sort();
+    const sel = h('select', 'select', null, filters);
+    sel.setAttribute('aria-label', 'Catégorie');
+    [['', 'Toutes les catégories'], ...cats.map((c) => [c, c])].forEach(([v, l]) => { const o = h('option', null, l, sel); o.value = v; if (v === state.seancesCat) o.selected = true; });
+    sel.addEventListener('change', () => { state.seancesCat = sel.value; state.sessionsShown = 30; render(); });
+
+    const from = rangeStart(state.seancesRange, now);
+    const S = m.sessions.filter((s) => s.start >= from && (!state.seancesCat || s.categorie === state.seancesCat));
+    if (!S.length) { h('p', 'empty card', 'Aucune séance sur cette période.', root); return; }
+    const first = isFinite(from) ? from : S[0].start;
+    const weeks = Math.max(1, (now - first) / (7 * DAY));
+    const vol = S.reduce((a, s) => a + s.volume, 0);
+    const durs = S.filter((s) => s.duree !== null);
+    const ids = new Set(S.map((s) => s.id));
+    const prs = m.prs.filter((p) => ids.has(p.sid));
+    const tiles = h('div', 'tiles', null, root);
+    tile(tiles, { label: 'Séances', value: fmt(S.length) });
+    tile(tiles, { label: 'Par semaine', value: fmt(S.length / weeks, 1), note: 'en moyenne' });
+    tile(tiles, { label: 'Durée moyenne', value: durs.length ? minToH(durs.reduce((a, s) => a + s.duree, 0) / durs.length) : '–' });
+    tile(tiles, { label: 'Volume', value: fmt(vol / 1000, 0), unit: 'tonnes', note: `${kgOrT(vol / S.length)} par séance` });
+    tile(tiles, { label: 'Séries', value: fmt(S.reduce((a, s) => a + s.series, 0)), note: `${fmt(S.reduce((a, s) => a + s.echec, 0))} à l'échec` });
+    tile(tiles, { label: 'Records battus', value: fmt(prs.length) });
+
+    // Calendrier
+    const days = new Map();
+    S.forEach((s) => {
+      const d = GT.dayStart(s.start);
+      const cur = days.get(d) || { v: 0, rows: [] };
+      cur.v += s.volume || 1;
+      cur.rows.push({ color: col.s1, value: s.titre || 'Séance', label: `${s.duree !== null ? minToH(s.duree) + ' · ' : ''}${kgOrT(s.volume)}` });
+      days.set(d, cur);
+    });
+    const cc = card(root, {
+      title: 'Calendrier d’entraînement', sub: 'une case par jour · plus la case est foncée, plus le volume est élevé',
+      table: () => ({ cols: [{ label: 'Date', get: (s) => GT.fmtDate(s.start) }, { label: 'Séance', get: 'titre' }, { label: 'Volume (kg)', num: true, get: (s) => fmt(s.volume) }], rows: [...S].reverse() }),
+    });
+    draw(GT.calendar, cc, { start: first, end: now, values: days, label: 'Calendrier des séances' });
+
+    const grid = h('div', 'grid two', null, root);
+    const byMonth = (now - first) / DAY > 200;
+    const buckets = [];
+    if (byMonth) {
+      for (let t = GT.monthStart(first); t <= now; t = GT.addMonths(t, 1)) buckets.push({ t, end: GT.addMonths(t, 1), label: GT.fmtDate(t, 'monthLong'), short: GT.fmtDate(t, 'month').replace('.', '').split(' ')[0] });
+    } else {
+      for (let t = GT.weekStart(first); t <= now; t += 7 * DAY) buckets.push({ t, end: t + 7 * DAY, label: `Semaine du ${GT.fmtDate(t, 'day')}`, short: GT.fmtDate(t, 'day').replace('.', '') });
+    }
+    buckets.forEach((b) => { const ss = S.filter((s) => s.start >= b.t && s.start < b.end); b.n = ss.length; b.vol = ss.reduce((a, s) => a + s.volume, 0); b.min = ss.reduce((a, s) => a + (s.duree || 0), 0); });
+    const unitLbl = byMonth ? 'mois' : 'semaine';
+    const fc = card(grid, {
+      title: `Séances par ${unitLbl}`, sub: byMonth ? 'nombre de séances chaque mois' : 'nombre de séances chaque semaine',
+      table: () => ({ cols: [{ label: byMonth ? 'Mois' : 'Semaine', get: 'label' }, { label: 'Séances', num: true, get: 'n' }, { label: 'Temps', get: (b) => minToH(b.min) }], rows: [...buckets].reverse() }),
+    });
+    const avgN = buckets.reduce((a, b) => a + b.n, 0) / buckets.length;
+    draw(GT.columnChart, fc, { data: buckets.map((b) => ({ label: b.label, short: b.short, value: b.n, tip: `${plural(b.n, 'séance', 'séances')} · ${minToH(b.min)}` })), color: col.s1, yFmt: (v) => fmt(v), avgLine: { y: avgN, label: 'Moyenne', fmt: (v) => fmt(v, 1) } });
+    const vc = card(grid, {
+      title: `Volume par ${unitLbl}`, sub: 'tonnes soulevées (charge × reps, échauffement compris)',
+      table: () => ({ cols: [{ label: byMonth ? 'Mois' : 'Semaine', get: 'label' }, { label: 'Volume (t)', num: true, get: (b) => fmt(b.vol / 1000, 1) }], rows: [...buckets].reverse() }),
+    });
+    draw(GT.columnChart, vc, { data: buckets.map((b) => ({ label: b.label, short: b.short, value: b.vol / 1000, tip: `${fmt(b.vol / 1000, 1)} t` })), color: col.s1, yFmt: (v) => fmt(v) + ' t' });
+
+    const grid2 = h('div', 'grid three', null, root);
+    const catCount = {};
+    S.forEach((s) => (catCount[s.categorie] = (catCount[s.categorie] || 0) + 1));
+    const catData = Object.entries(catCount).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v, display: `${fmt(v)} · ${fmt((v / S.length) * 100)} %` }));
+    const kc = card(grid2, { title: 'Types de séance', sub: 'nombre de séances', table: () => ({ cols: [{ label: 'Catégorie', get: 'label' }, { label: 'Séances', num: true, get: 'value' }], rows: catData }) });
+    GT.hbars(kc, { data: catData, color: col.s1 });
+    const grp = {};
+    S.forEach((s) => s.sets.forEach((x) => { if (x.type !== 'échauffement') grp[x.groupe] = (grp[x.groupe] || 0) + 1; }));
+    const grpData = Object.entries(grp).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v, display: fmt(v) }));
+    const gc = card(grid2, { title: 'Groupes musculaires', sub: 'séries de travail (hors échauffement)', table: () => ({ cols: [{ label: 'Groupe', get: 'label' }, { label: 'Séries', num: true, get: 'value' }], rows: grpData }) });
+    GT.hbars(gc, { data: grpData, color: col.s1 });
+    const dow = [0, 0, 0, 0, 0, 0, 0];
+    S.forEach((s) => dow[(new Date(s.start).getUTCDay() + 6) % 7]++);
+    const names = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+    const dc = card(grid2, { title: 'Jours d’entraînement', sub: 'séances par jour de la semaine', table: () => ({ cols: [{ label: 'Jour', get: 'label' }, { label: 'Séances', num: true, get: 'value' }], rows: names.map((n, i) => ({ label: n, value: dow[i] })) }) });
+    draw(GT.columnChart, dc, { data: names.map((n, i) => ({ label: n, short: n.slice(0, 3), value: dow[i], tip: plural(dow[i], 'séance', 'séances') })), color: col.s1, yFmt: (v) => fmt(v), height: 200, labelEvery: 1 });
+
+    const lc = card(root, { title: 'Historique des séances', sub: 'clique sur une séance pour voir le détail des exercices' });
+    const rows = [...S].reverse();
+    GT.table(lc, [
+      { label: 'Date', get: (s) => GT.fmtDate(s.start) }, { label: 'Séance', get: 'titre' }, { label: 'Catégorie', get: 'categorie' },
+      { label: 'Durée', num: true, get: (s) => (s.duree !== null ? minToH(s.duree) : '') }, { label: 'Exercices', num: true, get: 'exercices' },
+      { label: 'Séries', num: true, get: 'series' }, { label: 'Volume', num: true, get: (s) => fmt(s.volume) + ' kg' },
+    ], rows.slice(0, state.sessionsShown), {
+      onRow: (tr, s) => {
+        tr.tabIndex = 0;
+        tr.classList.add('clickable');
+        tr.addEventListener('click', () => openSession(s.id));
+        tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSession(s.id); } });
+      },
+    });
+    if (rows.length > state.sessionsShown) {
+      const more = h('button', 'ghost', `Afficher plus (${rows.length - state.sessionsShown} restantes)`, lc);
+      more.type = 'button';
+      more.addEventListener('click', () => { state.sessionsShown += 50; render(); });
+    }
+  }
+
+  /* ---------- Vue : Exercices ---------- */
+  function viewExercices(root) {
+    const m = state.model, col = C();
+    const exos = [...m.exos.values()];
+    if (!exos.length) { h('p', 'empty card', 'Aucun exercice enregistré.', root); return; }
+    if (!state.exo || !m.exos.has(state.exo)) {
+      state.exo = exos.filter((e) => e.best !== null).sort((a, b) => b.seances - a.seances)[0]?.name || exos[0].name;
+    }
+    const e = m.exos.get(state.exo);
+    const filters = h('div', 'filters', null, root);
+    const sel = h('select', 'select wide', null, filters);
+    sel.setAttribute('aria-label', 'Exercice');
+    const byGroup = {};
+    exos.forEach((x) => (byGroup[x.groupe] = byGroup[x.groupe] || []).push(x));
+    Object.keys(byGroup).sort().forEach((g) => {
+      const og = h('optgroup', null, null, sel);
+      og.label = g;
+      byGroup[g].sort((a, b) => b.seances - a.seances).forEach((x) => { const o = h('option', null, `${x.name} (${x.seances})`, og); o.value = x.name; if (x.name === state.exo) o.selected = true; });
+    });
+    sel.addEventListener('change', () => { state.exo = sel.value; render(); });
+
+    const hist = e.history;
+    const head = h('div', 'exo-title', null, root);
+    h('h2', null, e.name, head);
+    h('span', 'pill', e.groupe, head);
+    const tiles = h('div', 'tiles', null, root);
+    const withBest = hist.filter((x) => x.best !== null);
+    if (e.best !== null) {
+      tile(tiles, { label: 'Meilleur 1RM estimé', value: fmt(e.best, 1), unit: 'kg', note: GT.fmtDate(e.bestDate) });
+      if (withBest.length >= 4) {
+        const k = Math.min(3, Math.floor(withBest.length / 2));
+        const a = withBest.slice(0, k).reduce((s, x) => s + x.best, 0) / k;
+        const b = withBest.slice(-k).reduce((s, x) => s + x.best, 0) / k;
+        tile(tiles, { label: 'Progression', value: GT.fmtSigned(((b - a) / a) * 100, 0), unit: '%', note: `${k} premières vs ${k} dernières séances`, delta: null });
+      }
+    }
+    if (e.chargeMax !== null) tile(tiles, { label: 'Charge max', value: fmt(e.chargeMax, e.chargeMax % 1 ? 1 : 0), unit: 'kg' });
+    tile(tiles, { label: 'Séances', value: fmt(e.seances), note: plural(e.series, 'série', 'séries') });
+    tile(tiles, { label: 'Dernière fois', value: GT.fmtDate(e.last, 'day'), note: daysAgo(e.last, GT.nowNaive()) });
+    const totalDist = hist.reduce((a, x) => a + x.distance, 0);
+    if (totalDist) tile(tiles, { label: 'Distance totale', value: fmt(totalDist, 1), unit: 'km' });
+
+    let series, unit = 'kg', dec = 1, sub;
+    if (e.best !== null) {
+      series = [
+        { name: '1RM estimé', color: col.s1, points: withBest.map((x) => ({ x: x.t, y: x.best })) },
+        { name: 'Charge max', color: col.s2, points: hist.filter((x) => x.chargeMax !== null).map((x) => ({ x: x.t, y: x.chargeMax })) },
+      ];
+      sub = 'kg · meilleure série de chaque séance';
+    } else if (totalDist) {
+      series = [{ name: 'Distance', color: col.s1, points: hist.map((x) => ({ x: x.t, y: x.distance })) }]; unit = 'km'; dec = 2; sub = 'km par séance';
+    } else if (hist.some((x) => x.duree)) {
+      series = [{ name: 'Durée', color: col.s1, points: hist.filter((x) => x.duree).map((x) => ({ x: x.t, y: x.duree / 60 })) }]; unit = 'min'; dec = 1; sub = 'minutes par séance';
+    } else {
+      series = [{ name: 'Reps max', color: col.s1, points: hist.filter((x) => x.repsMax !== null).map((x) => ({ x: x.t, y: x.repsMax })) }]; unit = 'reps'; dec = 0; sub = 'meilleure série (reps) de chaque séance';
+    }
+    const pc = card(root, {
+      title: 'Progression', sub, legend: series.length > 1 ? series : null,
+      table: () => ({ cols: [
+        { label: 'Date', get: (x) => GT.fmtDate(x.t) }, { label: 'Séries', num: true, get: 'series' },
+        { label: 'Meilleure série', get: (x) => (x.bestSet ? `${fmt(x.bestSet.charge, x.bestSet.charge % 1 ? 1 : 0)} kg × ${x.bestSet.reps}` : '') },
+        { label: '1RM estimé', num: true, get: (x) => (x.best !== null ? fmt(x.best, 1) : '') }, { label: 'Charge max', num: true, get: (x) => (x.chargeMax !== null ? fmt(x.chargeMax, 1) : '') },
+        { label: 'Reps', num: true, get: 'reps' }, { label: 'Volume (kg)', num: true, get: (x) => fmt(x.volume) },
+      ], rows: [...hist].reverse() }),
+    });
+    draw(GT.lineChart, pc, { series, unit, yDec: dec, height: 300, endLabel: series.length === 1, maxDots: 60 });
+
+    const prs = m.prs.filter((p) => p.exercice === e.name);
+    if (prs.length) {
+      const rc = card(root, { title: `Records sur cet exercice (${prs.length})` });
+      GT.table(rc, [
+        { label: 'Date', get: (p) => GT.fmtDate(p.t) }, { label: 'Série', get: (p) => `${fmt(p.set.charge, p.set.charge % 1 ? 1 : 0)} kg × ${p.set.reps}` },
+        { label: '1RM estimé', num: true, get: (p) => fmt(p.value, 1) + ' kg' }, { label: 'Gain', num: true, get: (p) => GT.fmtSigned(p.value - p.prev) + ' kg' },
+      ], [...prs].reverse());
+    }
+
+    h('h2', 'section-title', 'Tous tes records', root);
+    const f2 = h('div', 'filters', null, root);
+    const gsel = h('select', 'select', null, f2);
+    gsel.setAttribute('aria-label', 'Groupe musculaire');
+    [['', 'Tous les groupes'], ...Object.keys(byGroup).sort().map((g) => [g, g])].forEach(([v, l]) => { const o = h('option', null, l, gsel); o.value = v; if (v === state.recGroup) o.selected = true; });
+    gsel.addEventListener('change', () => { state.recGroup = gsel.value; render(); });
+    const rc = card(root, { sub: 'clique sur un exercice pour voir sa progression' });
+    const list = exos.filter((x) => !state.recGroup || x.groupe === state.recGroup).sort((a, b) => (b.best || 0) - (a.best || 0) || b.seances - a.seances);
+    GT.table(rc, [
+      { label: 'Exercice', get: 'name' }, { label: 'Groupe', get: 'groupe' },
+      { label: '1RM estimé', num: true, get: (x) => (x.best !== null ? fmt(x.best, 1) + ' kg' : '') }, { label: 'Le', get: (x) => (x.bestDate ? GT.fmtDate(x.bestDate) : '') },
+      { label: 'Charge max', num: true, get: (x) => (x.chargeMax !== null ? fmt(x.chargeMax, x.chargeMax % 1 ? 1 : 0) + ' kg' : '') },
+      { label: 'Séances', num: true, get: 'seances' }, { label: 'Dernière fois', get: (x) => GT.fmtDate(x.last) },
+    ], list, {
+      onRow: (tr, x) => {
+        tr.tabIndex = 0;
+        tr.classList.add('clickable');
+        const pick = () => { state.exo = x.name; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+        tr.addEventListener('click', pick);
+        tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') pick(); });
+      },
+    });
+  }
+
+  /* ---------- Vue : Niveau GOAT ---------- */
+  function viewGoat(root) {
+    const g = state.model.goat, col = C();
+    const top = h('div', 'grid two', null, root);
+    const lc = card(top, { title: 'Ton niveau', cls: 'level-card big' });
+    levelBlock(lc, g, false);
+    const xc = card(top, { title: 'D’où viennent tes XP', table: () => ({ cols: [{ label: 'Source', get: 'label' }, { label: 'XP', num: true, get: 'value' }, { label: 'Règle', get: 'per' }], rows: GT.XP_RULES.map((r) => ({ ...r, value: g.parts[r.key] })) }) });
+    GT.hbars(xc, { data: GT.XP_RULES.map((r) => ({ label: r.label, value: g.parts[r.key], display: `${fmt(g.parts[r.key])} XP`, tip: r.per })), color: col.s1 });
+    const rules = h('ul', 'rules', null, xc);
+    GT.XP_RULES.forEach((r) => h('li', null, `${r.label} : ${r.per}`, rules));
+
+    const ladder = card(root, { title: 'Les niveaux' });
+    const ol = h('ol', 'ladder', null, ladder);
+    GT.LEVELS.forEach((l, i) => {
+      const li = h('li', i < g.index ? 'done' : i === g.index ? 'current' : '', null, ol);
+      h('span', 'ladder-mark', i <= g.index ? '✓' : String(i + 1), li).setAttribute('aria-hidden', 'true');
+      const t = h('span', 'ladder-main', null, li);
+      h('strong', null, l.name, t);
+      h('span', 'muted', l.tag, t);
+      h('span', 'ladder-xp', `${fmt(l.xp)} XP`, li);
+      if (i === g.index) h('span', 'pill gold', 'Tu es ici', li);
+    });
+
+    const done = g.badges.filter((b) => b.done).length;
+    h('h2', 'section-title', `Badges (${done}/${g.badges.length})`, root);
+    const grid = h('div', 'badges', null, root);
+    [...g.badges].sort((a, b) => (b.done - a.done) || (b.value / b.goal - a.value / a.goal)).forEach((b) => {
+      const el = h('div', 'badge' + (b.done ? ' done' : ''), null, grid);
+      h('span', 'badge-icon', b.icon, el).setAttribute('aria-hidden', 'true');
+      h('strong', null, b.name, el);
+      h('span', 'muted small', b.desc, el);
+      if (!b.done) {
+        meter(el, b.value / b.goal, b.name);
+        h('span', 'tiny muted', b.progressText || `${fmt(Math.min(b.value, b.goal))} / ${fmt(b.goal)}${b.fmt ? ' ' + b.fmt : ''}`, el);
+      } else h('span', 'tiny done-label', '✓ Débloqué', el);
+    });
+  }
+
+  /* ---------- Vue : Données ---------- */
+  function viewDonnees(root) {
+    const m = state.model, meta = state.meta || {};
+    const ic = card(root, { title: 'Mettre à jour mes données', sub: 'Choisis ton fichier GOATrack_base.xlsx après l’avoir complété dans Excel.' });
+    importZone(ic);
+    if (m) {
+      const c = card(root, { title: 'Données chargées' });
+      const dl = h('dl', 'facts', null, c);
+      const row = (k, v) => { h('dt', null, k, dl); h('dd', null, v, dl); };
+      row('Fichier', meta.file || '–');
+      row('Importé le', meta.at ? new Date(meta.at).toLocaleString('fr-FR') : '–');
+      row('Pesées', m.weights.length ? `${fmt(m.weights.length)} (du ${GT.fmtDate(m.weights[0].t)} au ${GT.fmtDate(m.weights[m.weights.length - 1].t)})` : '0');
+      row('Séances', m.sessions.length ? `${fmt(m.sessions.length)} (du ${GT.fmtDate(m.sessions[0].start)} au ${GT.fmtDate(m.sessions[m.sessions.length - 1].start)})` : '0');
+      row('Séries', fmt(m.goat.series));
+      row('Exercices', fmt(m.exos.size));
+      const unclassified = [...m.exos.values()].filter((e) => e.groupe === 'À classer').map((e) => e.name);
+      if (unclassified.length) row('Exercices sans groupe', unclassified.join(', ') + ' (ajoute-les dans l’onglet Exercices du fichier)');
+      const clear = h('button', 'danger', 'Effacer les données de ce navigateur', c);
+      clear.type = 'button';
+      clear.addEventListener('click', () => {
+        if (confirm('Effacer les données enregistrées dans ce navigateur ? Ton fichier Excel n’est pas touché.')) {
+          GT.clear(); state.model = null; state.meta = null; go('accueil');
+        }
+      });
+    }
+    const pc = card(root, { title: 'Confidentialité' });
+    h('p', null, 'Le fichier est lu directement dans ton navigateur. Rien n’est envoyé sur internet : les données restent sur cet appareil (stockage local du navigateur) jusqu’à ce que tu les effaces.', pc);
+    h('p', 'muted', 'Sur un autre appareil ou un autre navigateur, il faudra réimporter le fichier.', pc);
+  }
+
+  function importZone(parent) {
+    const zone = h('label', 'dropzone', null, parent);
+    const input = h('input', null, null, zone);
+    input.type = 'file';
+    input.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    h('span', 'drop-icon', '📂', zone).setAttribute('aria-hidden', 'true');
+    h('strong', null, 'Choisir le fichier Excel', zone);
+    h('span', 'muted', 'ou le glisser-déposer ici', zone);
+    const msg = h('p', 'import-msg', null, parent);
+    msg.setAttribute('role', 'status');
+    const handle = async (file) => {
+      if (!file) return;
+      msg.className = 'import-msg';
+      msg.textContent = 'Lecture du fichier…';
+      try {
+        const wb = await GT.readXlsx(await file.arrayBuffer());
+        const base = GT.extract(wb);
+        const meta = { file: file.name, at: Date.now() };
+        state.model = GT.build(base);
+        state.meta = meta;
+        const saved = GT.save(base, meta);
+        msg.textContent = `✓ ${plural(base.weights.length, 'pesée', 'pesées')} et ${plural(base.sessions.length, 'séance', 'séances')} chargées.` + (saved ? '' : ' (Attention : impossible de les garder dans ce navigateur, il faudra réimporter la prochaine fois.)');
+        msg.classList.add('ok');
+        setTimeout(() => go('accueil'), 600);
+      } catch (err) {
+        msg.textContent = '✗ ' + (err && err.message ? err.message : 'Fichier illisible.');
+        msg.classList.add('err');
+      }
+    };
+    input.addEventListener('change', () => handle(input.files[0]));
+    ['dragover', 'dragenter'].forEach((ev) => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach((ev) => zone.addEventListener(ev, () => zone.classList.remove('over')));
+    zone.addEventListener('drop', (e) => { e.preventDefault(); handle(e.dataTransfer.files[0]); });
+  }
+
+  function viewWelcome(root) {
+    const w = h('section', 'welcome', null, root);
+    h('p', 'eyebrow', 'Bienvenue sur GOATrack', w);
+    h('h1', null, 'Deviens le GOAT. Chiffres à l’appui.', w);
+    h('p', 'lead', 'Charge ton fichier GOATrack_base.xlsx : poids, composition corporelle, séances, records et niveau GOAT, tout est calculé ici, dans ton navigateur.', w);
+    importZone(w);
+    h('p', 'tiny muted', 'Rien n’est envoyé sur internet.', w);
+  }
+
+  /* ---------- Navigation ---------- */
+  const VIEWS = { accueil: viewAccueil, poids: viewPoids, seances: viewSeances, exercices: viewExercices, goat: viewGoat, donnees: viewDonnees };
+
+  function go(tab) {
+    state.tab = tab;
+    if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function render() {
+    const nav = document.getElementById('tabs');
+    nav.replaceChildren();
+    const main = $main();
+    main.replaceChildren();
+    const chip = document.getElementById('level-chip');
+    if (!state.model) {
+      chip.hidden = true;
+      if (state.tab !== 'donnees') { viewWelcome(main); return; }
+    } else {
+      chip.hidden = false;
+      chip.textContent = `${state.model.goat.level.name} · ${fmt(state.model.goat.xp)} XP`;
+      TABS.forEach(([k, l]) => {
+        const b = h('button', k === state.tab ? 'tab on' : 'tab', l, nav);
+        b.type = 'button';
+        if (k === state.tab) b.setAttribute('aria-current', 'page');
+        b.addEventListener('click', () => go(k));
+      });
+    }
+    const title = TABS.find((t) => t[0] === state.tab);
+    document.title = `${title ? title[1] + ' · ' : ''}GOATrack`;
+    queue = [];
+    (VIEWS[state.tab] || viewAccueil)(main);
+    const q = queue; queue = [];
+    q.forEach((f) => f());
+  }
+
+  /* ---------- Thème ---------- */
+  function initTheme() {
+    const btn = document.getElementById('theme-btn');
+    const saved = localStorage.getItem('goatrack:theme');
+    if (saved) document.documentElement.dataset.theme = saved;
+    const label = () => {
+      const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      btn.textContent = dark ? '☀️' : '🌙';
+      btn.setAttribute('aria-label', dark ? 'Passer en thème clair' : 'Passer en thème sombre');
+      return dark;
+    };
+    label();
+    btn.addEventListener('click', () => {
+      const next = label() ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem('goatrack:theme', next);
+      label();
+      render();
+    });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { label(); render(); });
+  }
+
+  function init() {
+    initTheme();
+    const saved = GT.load();
+    if (saved && saved.base) {
+      try { state.model = GT.build(saved.base); state.meta = saved.meta; } catch (e) { state.model = null; }
+    }
+    const hash = location.hash.slice(1);
+    if (VIEWS[hash]) state.tab = hash;
+    document.getElementById('session-dialog').addEventListener('click', (e) => { if (e.target.id === 'session-dialog' || e.target.closest('.dialog-close')) e.target.closest('dialog').close(); });
+    let rt, lastW = window.innerWidth;
+    window.addEventListener('resize', () => {
+      clearTimeout(rt);
+      rt = setTimeout(() => { if (Math.abs(window.innerWidth - lastW) > 30) { lastW = window.innerWidth; render(); } }, 200);
+    });
+    window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (VIEWS[k] && k !== state.tab) go(k); });
+    render();
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

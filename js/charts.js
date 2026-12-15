@@ -1,0 +1,397 @@
+/* GOATrack — graphiques SVG sans dépendance.
+ * Règles : traits fins (2 px), une seule échelle par graphique, grille discrète,
+ * étiquettes sélectives, infobulle au survol et au clavier, texte jamais coloré
+ * avec la couleur des données. Tous les textes passent par textContent.
+ */
+(function () {
+  'use strict';
+  const GT = (window.GT = window.GT || {});
+  const NS = 'http://www.w3.org/2000/svg';
+  const DAY = 86400000;
+
+  const svgEl = (tag, attrs, parent) => {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  const h = (tag, cls, text, parent) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  GT.h = h;
+
+  /* ---------- Formats ---------- */
+  const nf = {};
+  GT.fmt = (v, d = 0) => {
+    if (v === null || v === undefined || !isFinite(v)) return '–';
+    const k = d;
+    if (!nf[k]) nf[k] = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+    return nf[k].format(v);
+  };
+  GT.fmtSigned = (v, d = 1) => (v === null || !isFinite(v) ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + GT.fmt(Math.abs(v), d));
+  const df = {};
+  GT.fmtDate = (t, style = 'short') => {
+    if (t === null || t === undefined) return '–';
+    const opts = {
+      short: { day: '2-digit', month: '2-digit', year: 'numeric' },
+      day: { day: 'numeric', month: 'short' },
+      long: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
+      month: { month: 'short', year: '2-digit' },
+      monthLong: { month: 'long', year: 'numeric' },
+      time: { hour: '2-digit', minute: '2-digit' },
+      dayTime: { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' },
+    }[style];
+    if (!df[style]) df[style] = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', ...opts });
+    return df[style].format(new Date(t));
+  };
+  GT.compact = (v) => {
+    const a = Math.abs(v);
+    if (a >= 1e6) return GT.fmt(v / 1e6, a >= 1e7 ? 0 : 1) + ' M';
+    if (a >= 1e4) return GT.fmt(v / 1e3, 0) + ' k';
+    return GT.fmt(v, Number.isInteger(v) ? 0 : 1);
+  };
+
+  /* ---------- Échelles ---------- */
+  function niceStep(range, target) {
+    const raw = range / Math.max(1, target);
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const n = raw / mag;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag;
+  }
+  function niceScale(min, max, target, zero) {
+    if (zero) min = Math.min(0, min);
+    if (min === max) { min -= 1; max += 1; }
+    const step = niceStep(max - min, target);
+    const lo = Math.floor(min / step + 1e-9) * step, hi = Math.ceil(max / step - 1e-9) * step;
+    const ticks = [];
+    for (let v = lo; v <= hi + step / 1e6; v += step) ticks.push(+v.toFixed(10));
+    return { lo, hi: hi === lo ? lo + step : hi, ticks, step };
+  }
+  function timeTicks(x0, x1, maxTicks) {
+    const months = (x1 - x0) / (30.44 * DAY);
+    if (months < 2.5) {
+      // échelle en semaines (lundis)
+      const stepW = Math.max(1, Math.ceil(months * 4.35 / maxTicks));
+      const out = [];
+      for (let t = GT.weekStart(x0) + 7 * DAY; t <= x1; t += 7 * DAY * stepW) out.push({ t, label: GT.fmtDate(t, 'day') });
+      return out;
+    }
+    const step = [1, 2, 3, 6, 12].find((s) => months / s <= maxTicks) || 12;
+    const out = [];
+    let t = GT.monthStart(x0);
+    if (t < x0) t = GT.addMonths(t, 1);
+    while (step > 1 && new Date(t).getUTCMonth() % step !== 0) t = GT.addMonths(t, 1);
+    for (; t <= x1; t = GT.addMonths(t, step)) out.push({ t, label: GT.fmtDate(t, 'month').replace('.', '') });
+    return out;
+  }
+
+  /* ---------- Infobulle ---------- */
+  function tooltip(container) {
+    const tip = h('div', 'tip', null, container);
+    tip.setAttribute('role', 'status');
+    tip.hidden = true;
+    return {
+      show(x, y, title, rows) {
+        tip.replaceChildren();
+        h('div', 'tip-title', title, tip);
+        rows.forEach((r) => {
+          const row = h('div', 'tip-row', null, tip);
+          if (r.color) { const k = h('span', 'tip-key', null, row); k.style.background = r.color; }
+          h('strong', null, r.value, row);
+          if (r.label) h('span', 'tip-label', r.label, row);
+        });
+        tip.hidden = false;
+        const cw = container.clientWidth, tw = tip.offsetWidth, th = tip.offsetHeight;
+        let left = x + 14;
+        if (left + tw > cw - 4) left = x - tw - 14;
+        tip.style.left = Math.max(4, left) + 'px';
+        tip.style.top = Math.max(0, y - th - 10) + 'px';
+      },
+      hide() { tip.hidden = true; },
+    };
+  }
+
+  function emptyState(container, msg) {
+    container.replaceChildren();
+    h('p', 'empty', msg || 'Pas de données sur cette période.', container);
+  }
+
+  /* ---------- Courbe (temps en abscisse) ----------
+     series: [{ name, color, points: [{ x, y, label? }] }]
+     opts: height, yFmt(v), yDec, refLines [{ y, label }], gapDays, zero, xDomain, unit */
+  GT.lineChart = function (container, o) {
+    container.replaceChildren();
+    container.classList.add('chart');
+    const series = o.series.filter((s) => s.points.length);
+    const all = series.flatMap((s) => s.points);
+    if (!all.length) return emptyState(container);
+    const H = o.height || 240;
+    const W = Math.max(260, container.clientWidth || 600);
+    const yFmt = o.yFmt || ((v) => GT.fmt(v, o.yDec ?? 1));
+    const single = series.length === 1;
+    const m = { l: 46, r: single && o.endLabel !== false ? 62 : 18, t: 16, b: 28 };
+    let x0 = o.xDomain ? o.xDomain[0] : Math.min(...all.map((p) => p.x));
+    let x1 = o.xDomain ? o.xDomain[1] : Math.max(...all.map((p) => p.x));
+    if (x1 - x0 < DAY * 6) { x0 -= DAY * 3; x1 += DAY * 3; }
+    let y0 = Math.min(...all.map((p) => p.y)), y1 = Math.max(...all.map((p) => p.y));
+    (o.refLines || []).forEach((r) => { y0 = Math.min(y0, r.y); y1 = Math.max(y1, r.y); });
+    const pad = (y1 - y0) * 0.08 || Math.abs(y1) * 0.02 || 1;
+    const ys = niceScale(o.zero ? 0 : y0 - pad, y1 + pad, H < 190 ? 3 : 5, o.zero);
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const X = (v) => m.l + ((v - x0) / (x1 - x0)) * pw;
+    const Y = (v) => m.t + (1 - (v - ys.lo) / (ys.hi - ys.lo)) * ph;
+
+    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label || '' }, container);
+    const gGrid = svgEl('g', { class: 'grid' }, svg);
+    ys.ticks.forEach((v) => {
+      svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, gGrid);
+      const t = svgEl('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end', class: 'tick' }, gGrid);
+      t.textContent = yFmt(v);
+    });
+    svgEl('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: 'axis' }, svg);
+    timeTicks(x0, x1, Math.max(2, Math.floor(pw / 78))).forEach((tk) => {
+      const t = svgEl('text', { x: X(tk.t), y: H - 8, 'text-anchor': 'middle', class: 'tick' }, svg);
+      t.textContent = tk.label;
+    });
+
+    // Trous dans les données (ex. aucune pesée pendant des mois) : signalés, jamais inventés
+    const gap = (o.gapDays || 0) * DAY;
+    if (gap) {
+      series.forEach((s) => {
+        for (let i = 1; i < s.points.length; i++) {
+          const a = s.points[i - 1].x, b = s.points[i].x;
+          if (b - a > gap) {
+            const xa = X(a), xb = X(b);
+            svgEl('rect', { x: xa, y: m.t, width: xb - xa, height: ph, class: 'gap-band' }, svg);
+            if (xb - xa > 70) {
+              const t = svgEl('text', { x: (xa + xb) / 2, y: m.t + 14, 'text-anchor': 'middle', class: 'gap-label' }, svg);
+              t.textContent = o.gapLabel || 'pas de données';
+            }
+          }
+        }
+      });
+    }
+
+    (o.refLines || []).forEach((r) => {
+      svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(r.y), y2: Y(r.y), class: 'ref' }, svg);
+      const t = svgEl('text', { x: m.l + 6, y: Y(r.y) + (Y(r.y) > m.t + ph - 16 ? -6 : 14), 'text-anchor': 'start', class: 'ref-label' }, svg);
+      t.textContent = `${r.label} ${yFmt(r.y)}`;
+    });
+
+    series.forEach((s) => {
+      const segs = [[]];
+      s.points.forEach((p, i) => {
+        if (i && gap && p.x - s.points[i - 1].x > gap) segs.push([]);
+        segs[segs.length - 1].push(p);
+      });
+      segs.forEach((seg) => {
+        if (s.area && seg.length > 1) {
+          const d = `M${X(seg[0].x)},${Y(ys.lo)} ` + seg.map((p) => `L${X(p.x)},${Y(p.y)}`).join(' ') + ` L${X(seg[seg.length - 1].x)},${Y(ys.lo)} Z`;
+          svgEl('path', { d, fill: s.color, 'fill-opacity': 0.1, stroke: 'none' }, svg);
+        }
+        if (seg.length > 1) svgEl('path', { d: seg.map((p, i) => `${i ? 'L' : 'M'}${X(p.x)},${Y(p.y)}`).join(' '), class: 'line', stroke: s.color }, svg);
+      });
+      const showDots = s.points.length <= (o.maxDots || 70);
+      s.points.forEach((p, i) => {
+        const isLast = i === s.points.length - 1;
+        if (showDots || isLast || segs.some((g) => g.length === 1 && g[0] === p)) {
+          svgEl('circle', { cx: X(p.x), cy: Y(p.y), r: isLast ? 4.5 : 3.5, fill: s.color, class: 'dot' }, svg);
+        }
+      });
+    });
+
+    if (single && o.endLabel !== false) {
+      const p = series[0].points[series[0].points.length - 1];
+      const t = svgEl('text', { x: X(p.x) + 9, y: Y(p.y) + 4, class: 'end-label' }, svg);
+      t.textContent = yFmt(p.y) + (o.unit ? ' ' + o.unit : '');
+    }
+
+    // Survol : la ligne verticale se cale sur la mesure la plus proche
+    const xs = [...new Set(all.map((p) => p.x))].sort((a, b) => a - b);
+    const cross = svgEl('line', { y1: m.t, y2: H - m.b, class: 'crosshair', visibility: 'hidden' }, svg);
+    const hl = series.map((s) => svgEl('circle', { r: 5.5, fill: s.color, class: 'dot hl', visibility: 'hidden' }, svg));
+    const tip = tooltip(container);
+    const hit = svgEl('rect', { x: m.l, y: m.t, width: pw, height: ph, fill: 'transparent', tabindex: 0, class: 'hit' }, svg);
+    hit.setAttribute('aria-label', 'Parcourir les valeurs avec les flèches');
+    let idx = -1;
+    const showAt = (i) => {
+      idx = Math.max(0, Math.min(xs.length - 1, i));
+      const xv = xs[idx];
+      cross.setAttribute('x1', X(xv)); cross.setAttribute('x2', X(xv)); cross.setAttribute('visibility', 'visible');
+      const rows = [];
+      let topY = H;
+      series.forEach((s, k) => {
+        const p = s.points.find((q) => q.x === xv);
+        if (!p) { hl[k].setAttribute('visibility', 'hidden'); return; }
+        hl[k].setAttribute('cx', X(p.x)); hl[k].setAttribute('cy', Y(p.y)); hl[k].setAttribute('visibility', 'visible');
+        topY = Math.min(topY, Y(p.y));
+        rows.push({ color: s.color, value: yFmt(p.y) + (o.unit ? ' ' + o.unit : ''), label: series.length > 1 ? s.name : p.label || '' });
+      });
+      tip.show(X(xv), topY, (o.tipDate || ((t) => GT.fmtDate(t, 'long')))(xv), rows);
+    };
+    const hide = () => { cross.setAttribute('visibility', 'hidden'); hl.forEach((c) => c.setAttribute('visibility', 'hidden')); tip.hide(); };
+    hit.addEventListener('pointermove', (ev) => {
+      const r = svg.getBoundingClientRect();
+      const xv = x0 + ((ev.clientX - r.left - m.l) / pw) * (x1 - x0);
+      let best = 0;
+      xs.forEach((x, i) => { if (Math.abs(x - xv) < Math.abs(xs[best] - xv)) best = i; });
+      showAt(best);
+    });
+    hit.addEventListener('pointerleave', hide);
+    hit.addEventListener('blur', hide);
+    hit.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowRight') { showAt(idx < 0 ? 0 : idx + 1); ev.preventDefault(); }
+      if (ev.key === 'ArrowLeft') { showAt(idx < 0 ? xs.length - 1 : idx - 1); ev.preventDefault(); }
+      if (ev.key === 'Escape') hide();
+    });
+  };
+
+  /* ---------- Colonnes ----------
+     data: [{ label, value, tip }] ; opts: color, height, yFmt, labelEvery, avgLine */
+  GT.columnChart = function (container, o) {
+    container.replaceChildren();
+    container.classList.add('chart');
+    const data = o.data;
+    if (!data.length) return emptyState(container);
+    const H = o.height || 220, W = Math.max(260, container.clientWidth || 600);
+    const m = { l: 46, r: 14, t: 18, b: 28 };
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const yFmt = o.yFmt || ((v) => GT.compact(v));
+    const maxV = Math.max(...data.map((d) => d.value), o.avgLine ? o.avgLine.y : 0);
+    const ys = niceScale(0, maxV || 1, H < 190 ? 3 : 4, true);
+    const Y = (v) => m.t + (1 - v / ys.hi) * ph;
+    const band = pw / data.length;
+    const bw = Math.max(2, Math.min(24, band - 2));
+    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label || '' }, container);
+    const g = svgEl('g', { class: 'grid' }, svg);
+    ys.ticks.forEach((v) => {
+      svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, g);
+      const t = svgEl('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end', class: 'tick' }, g);
+      t.textContent = yFmt(v);
+    });
+    const every = o.labelEvery || Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor(pw / 56))));
+    const tip = tooltip(container);
+    const bars = [];
+    data.forEach((d, i) => {
+      const cx = m.l + band * (i + 0.5);
+      const x = cx - bw / 2, y = Y(d.value), y0 = Y(0);
+      const r = Math.min(4, bw / 2, y0 - y);
+      if (d.value > 0) {
+        const p = `M${x},${y0} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${y0} Z`;
+        bars.push(svgEl('path', { d: p, fill: d.color || o.color, class: 'bar' }, svg));
+      } else bars.push(null);
+      if (i % every === 0) {
+        const t = svgEl('text', { x: cx, y: H - 8, 'text-anchor': 'middle', class: 'tick' }, svg);
+        t.textContent = d.short || d.label;
+      }
+      const hit = svgEl('rect', { x: m.l + band * i, y: m.t, width: band, height: ph, fill: 'transparent', tabindex: 0, class: 'hit' }, svg);
+      hit.setAttribute('aria-label', `${d.label} : ${d.tip || yFmt(d.value)}`);
+      const on = () => { bars.forEach((b) => b && b.classList.remove('on')); if (bars[i]) bars[i].classList.add('on'); tip.show(cx, Math.min(y, y0 - 4), d.label, [{ color: d.color || o.color, value: d.tip || yFmt(d.value) }]); };
+      const off = () => { if (bars[i]) bars[i].classList.remove('on'); tip.hide(); };
+      hit.addEventListener('pointerenter', on);
+      hit.addEventListener('focus', on);
+      hit.addEventListener('pointerleave', off);
+      hit.addEventListener('blur', off);
+    });
+    svgEl('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: 'axis' }, svg);
+    if (o.avgLine) {
+      const yy = Y(o.avgLine.y);
+      svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, class: 'ref' }, svg);
+      const t = svgEl('text', { x: W - m.r - 2, y: yy - 6, 'text-anchor': 'end', class: 'ref-label' }, svg);
+      t.textContent = `${o.avgLine.label} ${o.avgLine.fmt ? o.avgLine.fmt(o.avgLine.y) : yFmt(o.avgLine.y)}`;
+    }
+  };
+
+  /* ---------- Barres horizontales classées (HTML) ---------- */
+  GT.hbars = function (container, o) {
+    container.replaceChildren();
+    container.classList.add('hbars');
+    if (!o.data.length) return emptyState(container);
+    const max = Math.max(...o.data.map((d) => d.value)) || 1;
+    o.data.forEach((d) => {
+      const row = h('div', 'hbar', null, container);
+      row.tabIndex = 0;
+      row.title = d.tip || '';
+      h('span', 'hbar-label', d.label, row);
+      const track = h('span', 'hbar-track', null, row);
+      const bar = h('span', 'hbar-fill', null, track);
+      bar.style.width = Math.max(0.5, (d.value / max) * 100) + '%';
+      bar.style.background = d.color || o.color;
+      h('span', 'hbar-value', d.display || GT.fmt(d.value), track);
+    });
+  };
+
+  /* ---------- Calendrier (une case par jour, intensité = volume) ---------- */
+  GT.calendar = function (container, o) {
+    container.replaceChildren();
+    container.classList.add('chart', 'calendar');
+    const start = GT.weekStart(o.start), end = GT.dayStart(o.end);
+    const weeks = Math.floor((end - start) / (7 * DAY)) + 1;
+    const cell = 13, gapPx = 3, m = { l: 26, t: 18 };
+    const W = m.l + weeks * (cell + gapPx), H = m.t + 7 * (cell + gapPx);
+    const wrap = h('div', 'cal-scroll', null, container);
+    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label || '' }, wrap);
+    ['L', '', 'M', '', 'V', '', 'D'].forEach((l, i) => {
+      if (!l) return;
+      const t = svgEl('text', { x: 0, y: m.t + i * (cell + gapPx) + 10, class: 'tick' }, svg);
+      t.textContent = l;
+    });
+    const vals = [...o.values.values()].map((v) => v.v).filter((v) => v > 0).sort((a, b) => a - b);
+    const q = (p) => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))] || 0;
+    const cuts = [q(0.25), q(0.5), q(0.75)];
+    const level = (v) => (v <= 0 ? 0 : v <= cuts[0] ? 1 : v <= cuts[1] ? 2 : v <= cuts[2] ? 3 : 4);
+    const tip = tooltip(container);
+    let lastMonth = -1;
+    for (let w = 0; w < weeks; w++) {
+      const ws = start + w * 7 * DAY;
+      const mo = new Date(ws + 6 * DAY).getUTCMonth();
+      if (mo !== lastMonth && new Date(ws + 6 * DAY).getUTCDate() <= 7) {
+        const t = svgEl('text', { x: m.l + w * (cell + gapPx), y: 11, class: 'tick' }, svg);
+        t.textContent = GT.fmtDate(ws + 6 * DAY, 'month').replace('.', '').split(' ')[0];
+        lastMonth = mo;
+      }
+      for (let d = 0; d < 7; d++) {
+        const day = ws + d * DAY;
+        if (day < GT.dayStart(o.start) || day > end) continue;
+        const v = o.values.get(day);
+        const lv = level(v ? v.v : 0);
+        const r = svgEl('rect', { x: m.l + w * (cell + gapPx), y: m.t + d * (cell + gapPx), width: cell, height: cell, rx: 3, class: 'cal-cell l' + lv, tabindex: v ? 0 : -1 }, svg);
+        if (v) {
+          const on = () => tip.show(m.l + w * (cell + gapPx) - wrap.scrollLeft, m.t + d * (cell + gapPx), GT.fmtDate(day, 'long'), v.rows);
+          r.addEventListener('pointerenter', on);
+          r.addEventListener('focus', on);
+          r.addEventListener('pointerleave', () => tip.hide());
+          r.addEventListener('blur', () => tip.hide());
+          r.setAttribute('aria-label', GT.fmtDate(day, 'long') + ' : ' + v.rows.map((x) => x.value + ' ' + (x.label || '')).join(', '));
+        }
+      }
+    }
+    const leg = h('div', 'cal-legend', null, container);
+    h('span', null, 'Moins', leg);
+    for (let i = 0; i <= 4; i++) h('span', 'cal-swatch l' + i, null, leg);
+    h('span', null, 'Plus de volume', leg);
+    wrap.scrollLeft = wrap.scrollWidth;
+  };
+
+  /* ---------- Tableau (vue accessible de chaque graphique) ---------- */
+  GT.table = function (container, cols, rows, opts = {}) {
+    const wrap = h('div', 'table-wrap', null, container);
+    const t = h('table', 'data-table', null, wrap);
+    const tr = h('tr', null, null, h('thead', null, null, t));
+    cols.forEach((c) => { const th = h('th', c.num ? 'num' : '', c.label, tr); th.scope = 'col'; });
+    const body = h('tbody', null, null, t);
+    rows.forEach((r, i) => {
+      const row = h('tr', null, null, body);
+      cols.forEach((c) => {
+        const v = typeof c.get === 'function' ? c.get(r) : r[c.get];
+        h('td', c.num ? 'num' : '', v === null || v === undefined || v === '' ? '–' : v, row);
+      });
+      if (opts.onRow) opts.onRow(row, r, i);
+    });
+    return t;
+  };
+})();
