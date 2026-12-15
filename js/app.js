@@ -971,7 +971,14 @@
       title: 'Ton créneau favori', sub: 'heure de début de tes séances',
       table: () => ({ cols: [{ label: 'Créneau', get: 'l' }, { label: 'Séances', num: true, get: 'n' }, { label: 'Part', num: true, get: (x) => fmt((x.n / S.length) * 100) + ' %' }], rows: slotN }),
     });
-    draw(GT.clock, cc, { hours, color: col.s1, arc: [fav.a, fav.b], center: [fav.l, `${fmt((fav.n / S.length) * 100)} % de tes séances`], label: 'Séances par heure de début' });
+    const startMin = S.reduce((a, s) => { const d = new Date(s.start); return a + d.getUTCHours() * 60 + d.getUTCMinutes(); }, 0) / S.length;
+    const hm = (mins) => `${Math.floor(mins / 60)} h ${String(Math.round(mins % 60)).padStart(2, '0')}`;
+    draw(GT.clock, cc, { hours, color: col.s1, arc: [fav.a, fav.b], avg: startMin / 60, center: [fav.l, `${fmt((fav.n / S.length) * 100)} % de tes séances`], label: 'Séances par heure de début' });
+    const durs = S.filter((s) => s.duree !== null);
+    const avgRow = h('div', 'retro-avg', null, cc.parentElement);
+    const avgItem = (icon, label, value) => { const d = h('div', null, null, avgRow); h('span', 'retro-avg-icon', icon, d).setAttribute('aria-hidden', 'true'); h('strong', null, value, d); h('span', 'muted small', label, d); };
+    avgItem('🕒', 'heure moyenne de début (aiguille dorée)', hm(startMin));
+    if (durs.length) avgItem('⏱️', 'durée moyenne d’une séance', hm(durs.reduce((a, s) => a + s.duree, 0) / durs.length));
     const dow = [0, 0, 0, 0, 0, 0, 0];
     S.forEach((s) => dow[(new Date(s.start).getUTCDay() + 6) % 7]++);
     const names = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];

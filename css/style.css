@@ -401,3 +401,10 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; }
 .retro-moment:hover { border-color: var(--gold); }
 .retro-moment-icon { font-size: 26px; margin-bottom: 4px; }
 .retro-moment-val { font-size: 22px; font-weight: 800; }
+.chart .clock-avg { stroke: var(--gold); stroke-width: 2.5; stroke-linecap: round; }
+.chart .clock-avg-dot { fill: var(--gold); stroke: var(--surface); stroke-width: 2; }
+.retro-avg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.retro-avg > div { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+.retro-avg-icon { grid-row: span 2; font-size: 22px; }
+.retro-avg strong { font-size: 22px; font-weight: 800; }
+@media (max-width: 600px) { .retro-avg { grid-template-columns: 1fr; } }

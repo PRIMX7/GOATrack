@@ -491,6 +491,12 @@
       const [x0, y0] = pt(a0, rr), [x1, y1] = pt(a1, rr);
       svgEl('path', { d: `M${x0},${y0} A${rr},${rr} 0 ${a1 - a0 > 12 ? 1 : 0} 1 ${x1},${y1}`, class: 'clock-arc' }, svg);
     }
+    if (o.avg !== undefined && o.avg !== null) {
+      // Aiguille dorée : heure moyenne de début
+      const [x1, y1] = pt(o.avg, r0 - 30), [x2, y2] = pt(o.avg, r0 + 2);
+      svgEl('line', { x1, y1, x2, y2, class: 'clock-avg' }, svg);
+      svgEl('circle', { cx: x2, cy: y2, r: 4.5, class: 'clock-avg-dot' }, svg);
+    }
     const max = Math.max(1, ...o.hours);
     const tip = tooltip(container);
     o.hours.forEach((n, hr) => {
