@@ -13,6 +13,13 @@
   --series-1: #257de0;
   --series-2: #f47230;
   --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --st-good: #0aac23;
+  --st-warn: #fbb315;
   --good: #006c10;
   --bad: #c53030;
   --warn-bg: #fff6e0;
@@ -33,7 +40,7 @@
     color-scheme: dark;
     --page: #0b0b0b; --surface: #191919; --surface-2: #222222; --text: #efefef; --text-2: #9c9c9c;
     --grid: #303030; --axis: #474747; --border: rgba(255, 255, 255, 0.10);
-    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
     --good: #53c556; --bad: #ff7b7b; --warn-bg: #2b2310;
     --gold: #e0b84a; --gold-soft: #3a2f12; --gold-ink: #f3d58a;
     --cal-0: #262626; --cal-1: #0f4a96; --cal-2: #1b64be; --cal-3: #338ced; --cal-4: #84b9f3;
@@ -43,7 +50,7 @@
   color-scheme: dark;
   --page: #0b0b0b; --surface: #191919; --surface-2: #222222; --text: #efefef; --text-2: #9c9c9c;
   --grid: #303030; --axis: #474747; --border: rgba(255, 255, 255, 0.10);
-  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
   --good: #53c556; --bad: #ff7b7b; --warn-bg: #2b2310;
   --gold: #e0b84a; --gold-soft: #3a2f12; --gold-ink: #f3d58a;
   --cal-0: #262626; --cal-1: #0f4a96; --cal-2: #1b64be; --cal-3: #338ced; --cal-4: #84b9f3;
@@ -290,3 +297,61 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; }
 .events { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .events li { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
 .events p { margin: 4px 0 0; font-size: 14px; }
+
+/* ---------- v2 : cartes « À retenir », agrandissement, répartition ---------- */
+.ins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: -6px; }
+.ins-card { --tone: var(--series-1); position: relative; background: color-mix(in srgb, var(--tone) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--tone) 30%, transparent); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+.ins-card::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--tone); }
+.ins-card.good { --tone: var(--st-good); }
+.ins-card.warn { --tone: var(--st-warn); }
+.ins-card.gold { --tone: var(--gold); }
+.ins-card.info { --tone: var(--series-1); }
+.ins-card.wide { grid-column: span 2; }
+@media (max-width: 600px) { .ins-card.wide { grid-column: auto; } }
+.ins-top { display: flex; align-items: center; gap: 8px; }
+.ins-badge { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 16px; background: color-mix(in srgb, var(--tone) 22%, var(--surface)); flex: none; }
+.ins-label { color: var(--text-2); font-size: 13px; font-weight: 600; }
+.ins-value { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin-top: 2px; }
+.ins-detail { color: var(--text-2); font-size: 12.5px; }
+.ins-card .meter { margin: 4px 0 2px; height: 6px; background: color-mix(in srgb, var(--tone) 20%, var(--surface)); }
+.ins-card .meter-fill { background: var(--tone); }
+.ins-card .hbars { margin-top: 8px; }
+
+.card-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.ghost.small.icon { font-size: 15px; line-height: 1; padding: 3px 8px; }
+.dialog.wide { width: min(1200px, 96vw); }
+.expand-content { margin-top: 12px; }
+.expand-content .table-wrap { max-height: none; }
+.expand-extra { margin-top: 18px; }
+.grid.pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 760px) { .grid.pairs { grid-template-columns: 1fr; } }
+
+.chart .ref-halo { stroke: var(--surface); stroke-width: 5; opacity: 0.9; }
+.chart .ref-label.side { font-size: 12px; fill: var(--text-2); }
+.chart .ref-label .ref-value { font-weight: 800; fill: var(--text); }
+.chart .cap-label { fill: var(--text); font-size: 12px; font-weight: 700; }
+.chart .ref.goal { stroke: var(--text); stroke-dasharray: 2 3; stroke-width: 2; }
+
+.segbar { display: flex; gap: 2px; height: 28px; margin: 6px 0 14px; }
+.seg { border-radius: 4px; display: flex; align-items: center; padding: 0 8px; min-width: 3px; color: #fff; font-size: 12px; font-weight: 700; overflow: hidden; white-space: nowrap; }
+.seg.dark { color: #0b0b0b; }
+.seg-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.seg-legend li { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 10px; font-size: 14px; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); }
+.seg-legend .swatch { width: 14px; height: 14px; border-radius: 4px; }
+.seg-legend strong { font-variant-numeric: tabular-nums; }
+
+.hbars.big { gap: 12px; }
+.hbars.big .hbar { font-size: 14px; grid-template-columns: 150px 1fr; }
+.hbars.big .hbar-fill { height: 14px; }
+.hbars.big .hbar-value { font-size: 13px; font-weight: 600; }
+.hbars.cols { grid-auto-flow: column; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; }
+
+.cal-cell.ev { stroke: var(--gold); stroke-width: 1.5; }
+.cal-swatch.ev-key { background: transparent; border: 1.5px solid var(--gold); margin-left: 12px; }
+.legend-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.legend-swatch.none { border: 1px solid var(--axis); }
+.phase-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
+.caption { color: var(--text-2); font-size: 12.5px; margin: 10px 0 0; line-height: 1.5; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.toggle input { width: 18px; height: 18px; accent-color: var(--series-3); }
+.extra-title { margin: 14px 0 4px; font-size: 14px; }

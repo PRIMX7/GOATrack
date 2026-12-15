@@ -187,10 +187,16 @@
 
     // Événements (voyage, maladie…) : zone légère avec son titre, rappelée dans l'infobulle
     const bands = (o.bands || []).map((b) => ({ ...b, a: Math.max(b.x0, x0), b: Math.min(b.x1 + DAY, x1) })).filter((b) => b.b > b.a);
+    const boxes = [];
     bands.forEach((b) => {
-      svgEl('rect', { x: X(b.a), y: m.t, width: Math.max(2, X(b.b) - X(b.a)), height: ph, class: 'event-band' }, svg);
-      if (b.label) {
-        const t = svgEl('text', { x: (X(b.a) + X(b.b)) / 2, y: H - m.b - 6, 'text-anchor': 'middle', class: 'event-label' }, svg);
+      const wpx = X(b.b) - X(b.a);
+      svgEl('rect', { x: X(b.a), y: m.t, width: Math.max(2, wpx), height: ph, class: 'event-band' }, svg);
+      // Titre en haut de la zone, seulement pour un événement de plusieurs jours et s'il ne chevauche pas un autre titre
+      if (b.label && wpx >= 6) {
+        const cx = (X(b.a) + X(b.b)) / 2, half = b.label.length * 3.3 + 4;
+        if (boxes.some(([l, r]) => cx - half < r && cx + half > l)) return;
+        boxes.push([cx - half, cx + half]);
+        const t = svgEl('text', { x: Math.min(W - m.r - half, Math.max(m.l + half, cx)), y: m.t + 26, 'text-anchor': 'middle', class: 'event-label' }, svg);
         t.textContent = b.label;
       }
     });
@@ -291,7 +297,8 @@
     const data = o.data;
     if (!data.length) return emptyState(container);
     const H = o.height || 220, W = Math.max(260, container.clientWidth || 600);
-    const m = { l: 46, r: 14, t: 18, b: 28 };
+    const refs = [o.goalLine, o.avgLine].filter(Boolean);
+    const m = { l: 46, r: refs.length ? 92 : 14, t: o.capLabels ? 24 : 18, b: 28 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
     const yFmt = o.yFmt || ((v) => GT.compact(v));
     const maxV = Math.max(...data.map((d) => d.value), o.avgLine ? o.avgLine.y : 0, o.goalLine ? o.goalLine.y : 0);
@@ -316,6 +323,10 @@
       if (d.value > 0) {
         const p = `M${x},${y0} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${y0} Z`;
         bars.push(svgEl('path', { d: p, fill: d.color || o.color, class: 'bar' }, svg));
+        if (o.capLabels) {
+          const t = svgEl('text', { x: cx, y: y - 6, 'text-anchor': 'middle', class: 'cap-label' }, svg);
+          t.textContent = yFmt(d.value);
+        }
       } else bars.push(null);
       if (i % every === 0) {
         const t = svgEl('text', { x: cx, y: H - 8, 'text-anchor': 'middle', class: 'tick' }, svg);
@@ -331,18 +342,46 @@
       hit.addEventListener('blur', off);
     });
     svgEl('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: 'axis' }, svg);
-    if (o.avgLine) {
-      const yy = Y(o.avgLine.y);
-      svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, class: 'ref' }, svg);
-      const t = svgEl('text', { x: W - m.r - 2, y: yy - 6, 'text-anchor': 'end', class: 'ref-label' }, svg);
-      t.textContent = `${o.avgLine.label} ${o.avgLine.fmt ? o.avgLine.fmt(o.avgLine.y) : yFmt(o.avgLine.y)}`;
-    }
-    if (o.goalLine) {
-      const yy = Y(o.goalLine.y);
-      svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, class: 'ref goal' }, svg);
-      const t = svgEl('text', { x: m.l + 4, y: yy - 6, 'text-anchor': 'start', class: 'ref-label' }, svg);
-      t.textContent = `${o.goalLine.label} ${yFmt(o.goalLine.y)}`;
-    }
+    // Lignes de référence au-dessus des barres (avec un liseré pour rester lisibles), étiquettes dans la marge droite
+    const placed = [];
+    refs.forEach((r) => {
+      const yy = Y(r.y);
+      svgEl('line', { x1: m.l, x2: W - m.r + 4, y1: yy, y2: yy, class: 'ref-halo' }, svg);
+      svgEl('line', { x1: m.l, x2: W - m.r + 4, y1: yy, y2: yy, class: r === o.goalLine ? 'ref goal' : 'ref' }, svg);
+      let ly = yy + 4;
+      placed.forEach((py) => { if (Math.abs(py - ly) < 14) ly = py + (ly <= py ? -14 : 14); });
+      placed.push(ly);
+      const t = svgEl('text', { x: W - m.r + 8, y: ly, class: 'ref-label side' }, svg);
+      const t1 = svgEl('tspan', {}, t); t1.textContent = r.label + ' ';
+      const t2 = svgEl('tspan', { class: 'ref-value' }, t); t2.textContent = r.fmt ? r.fmt(r.y) : yFmt(r.y);
+    });
+  };
+
+  /* ---------- Barre segmentée (répartition d'un tout) ---------- */
+  GT.segbar = function (container, o) {
+    container.replaceChildren();
+    const total = o.data.reduce((a, d) => a + d.value, 0);
+    if (!total) return emptyState(container);
+    const bar = h('div', 'segbar', null, container);
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', o.data.map((d) => `${d.label} : ${Math.round((d.value / total) * 100)} %`).join(', '));
+    const W = container.clientWidth || 300;
+    o.data.forEach((d) => {
+      if (!d.value) return;
+      const share = d.value / total;
+      const seg = h('div', 'seg' + (d.dark ? ' dark' : ''), null, bar);
+      seg.style.flexGrow = String(d.value);
+      seg.style.background = d.color;
+      seg.title = `${d.label} : ${GT.fmt(d.value)} (${GT.fmt(share * 100)} %)`;
+      if (share * W > 40) h('span', null, `${GT.fmt(share * 100)} %`, seg);
+    });
+    const leg = h('ul', 'seg-legend', null, container);
+    o.data.forEach((d) => {
+      const li = h('li', null, null, leg);
+      h('span', 'swatch', null, li).style.background = d.color;
+      h('span', 'seg-name', d.label, li);
+      h('strong', null, d.display || GT.fmt(d.value), li);
+    });
   };
 
   /* ---------- Barres horizontales classées (HTML) ---------- */
@@ -351,6 +390,11 @@
     container.classList.add('hbars');
     if (!o.data.length) return emptyState(container);
     const max = Math.max(...o.data.map((d) => d.value)) || 1;
+    if (o.big) container.classList.add('big');
+    if (o.columns && (container.clientWidth || 0) > 640) {
+      container.classList.add('cols');
+      container.style.gridTemplateRows = `repeat(${Math.ceil(o.data.length / 2)}, auto)`;
+    }
     o.data.forEach((d) => {
       const row = h('div', 'hbar', null, container);
       row.tabIndex = 0;
@@ -370,8 +414,13 @@
     container.classList.add('chart', 'calendar');
     const start = GT.weekStart(o.start), end = GT.dayStart(o.end);
     const weeks = Math.floor((end - start) / (7 * DAY)) + 1;
-    const cell = 13, gapPx = 3, m = { l: 26, t: 18 };
-    const W = m.l + weeks * (cell + gapPx), H = m.t + 7 * (cell + gapPx);
+    // Les cases s'étirent pour occuper toute la largeur, quelle que soit la période
+    const m = { l: 26, t: 18 };
+    const avail = Math.max(200, (container.clientWidth || 600) - m.l - 2);
+    const gapPx = avail / weeks > 12 ? 3 : 2;
+    const cw = Math.max(7, avail / weeks - gapPx);
+    const cell = Math.min(22, Math.max(12, cw));
+    const W = m.l + weeks * (cw + gapPx), H = m.t + 7 * (cell + gapPx);
     const wrap = h('div', 'cal-scroll', null, container);
     const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label || '' }, wrap);
     ['L', '', 'M', '', 'V', '', 'D'].forEach((l, i) => {
@@ -389,7 +438,7 @@
       const ws = start + w * 7 * DAY;
       const mo = new Date(ws + 6 * DAY).getUTCMonth();
       if (mo !== lastMonth && new Date(ws + 6 * DAY).getUTCDate() <= 7) {
-        const t = svgEl('text', { x: m.l + w * (cell + gapPx), y: 11, class: 'tick' }, svg);
+        const t = svgEl('text', { x: m.l + w * (cw + gapPx), y: 11, class: 'tick' }, svg);
         t.textContent = GT.fmtDate(ws + 6 * DAY, 'month').replace('.', '').split(' ')[0];
         lastMonth = mo;
       }
@@ -398,9 +447,9 @@
         if (day < GT.dayStart(o.start) || day > end) continue;
         const v = o.values.get(day);
         const lv = level(v ? v.v : 0);
-        const r = svgEl('rect', { x: m.l + w * (cell + gapPx), y: m.t + d * (cell + gapPx), width: cell, height: cell, rx: 3, class: 'cal-cell l' + lv, tabindex: v ? 0 : -1 }, svg);
+        const r = svgEl('rect', { x: m.l + w * (cw + gapPx), y: m.t + d * (cell + gapPx), width: cw, height: cell, rx: 3, class: 'cal-cell l' + lv + (o.marked && o.marked(day) ? ' ev' : ''), tabindex: v ? 0 : -1 }, svg);
         if (v) {
-          const on = () => tip.show(m.l + w * (cell + gapPx) - wrap.scrollLeft, m.t + d * (cell + gapPx), GT.fmtDate(day, 'long'), v.rows);
+          const on = () => tip.show(m.l + w * (cw + gapPx) + cw / 2 - wrap.scrollLeft, m.t + d * (cell + gapPx), GT.fmtDate(day, 'long'), v.rows);
           r.addEventListener('pointerenter', on);
           r.addEventListener('focus', on);
           r.addEventListener('pointerleave', () => tip.hide());
@@ -413,6 +462,7 @@
     h('span', null, 'Moins', leg);
     for (let i = 0; i <= 4; i++) h('span', 'cal-swatch l' + i, null, leg);
     h('span', null, 'Plus de volume', leg);
+    if (o.marked) { h('span', 'cal-swatch ev-key', null, leg); h('span', null, o.markedLabel || 'Événement', leg); }
     wrap.scrollLeft = wrap.scrollWidth;
   };
 
