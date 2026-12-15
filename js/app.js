@@ -6,14 +6,14 @@
 
   const TABS = [
     ['accueil', 'Accueil'], ['poids', 'Poids'], ['seances', 'Séances'],
-    ['exercices', 'Exercices'], ['goat', 'Niveau GOAT'], ['donnees', 'Données'],
+    ['exercices', 'Exercices'], ['retro', 'Rétro'], ['goat', 'Niveau GOAT'], ['donnees', 'Données'],
   ];
   const RANGES = [['3m', '3 mois', 3], ['6m', '6 mois', 6], ['1a', '1 an', 12], ['tout', 'Tout', null]];
   const MAIN_GROUPS = ['Pectoraux', 'Dos', 'Jambes', 'Épaules', 'Biceps', 'Triceps'];
 
   const state = {
     model: null, meta: null, tab: 'accueil',
-    poidsRange: 'tout', seancesRange: '1a', seancesCat: '', exo: null, recGroup: '', sessionsShown: 30, showWeight: false,
+    poidsRange: 'tout', seancesRange: '1a', seancesCat: '', exo: null, recGroup: '', sessionsShown: 30, showWeight: false, retroYear: null,
   };
 
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -903,6 +903,182 @@
     });
   }
 
+  /* ---------- Vue : Rétrospective de l'année ---------- */
+  const yearOf = (t) => new Date(t).getUTCFullYear();
+  function yearStats(m, y) {
+    const S = m.sessions.filter((s) => yearOf(s.start) === y);
+    const ids = new Set(S.map((s) => s.id));
+    const sets = S.flatMap((s) => s.sets);
+    return {
+      S, ids, sets,
+      count: S.length,
+      hours: S.reduce((a, s) => a + (s.duree || 0), 0) / 60,
+      series: sets.length,
+      reps: sets.reduce((a, x) => a + (x.reps || 0), 0),
+      volume: S.reduce((a, s) => a + s.volume, 0),
+      prs: m.prs.filter((p) => ids.has(p.sid)),
+      streak: GT.streaks(S, Date.UTC(y, 11, 31)).best,
+    };
+  }
+
+  function viewRetro(root) {
+    const m = state.model, col = C();
+    const years = [...new Set(m.sessions.map((s) => yearOf(s.start)))].sort();
+    if (!years.length) { h('p', 'empty card', 'Pas encore de séance.', root); return; }
+    if (!state.retroYear || !years.includes(state.retroYear)) state.retroYear = years[years.length - 1];
+    const y = state.retroYear;
+    const filters = h('div', 'filters', null, root);
+    segmented(filters, years.map((v) => [v, String(v)]), y, (k) => { state.retroYear = k; render(); }, 'Année');
+    const st = yearStats(m, y);
+    const prev = years.includes(y - 1) ? yearStats(m, y - 1) : null;
+    const S = st.S;
+    if (!S.length) { h('p', 'empty card', 'Aucune séance cette année.', root); return; }
+    const partial = y === yearOf(GT.nowNaive());
+    const first = S[0].start;
+
+    // 1. Le bilan
+    const hero = h('section', 'retro-hero', null, root);
+    h('p', 'eyebrow', `Rétrospective ${y}${partial ? ' · année en cours' : ''}`, hero);
+    h('h1', null, `Ton année ${y} en chiffres`, hero);
+    if (first > Date.UTC(y, 0, 15)) h('p', 'sub', `depuis ta première séance de l’année, le ${GT.fmtDate(first)}`, hero);
+    const grid = h('div', 'retro-stats', null, hero);
+    const stat = (label, v, cur, old, f = (x) => fmt(x)) => {
+      const c = h('div', 'retro-stat', null, grid);
+      h('span', 'retro-num', v, c);
+      h('span', 'retro-lab', label, c);
+      if (old !== undefined && old !== null && old > 0) {
+        const d = ((cur - old) / old) * 100;
+        h('span', 'retro-delta ' + (d >= 0 ? 'up' : 'down'), `${d >= 0 ? '▲' : '▼'} ${fmt(Math.abs(d))} % vs ${y - 1}`, c);
+      }
+    };
+    stat('séances', fmt(st.count), st.count, prev && prev.count);
+    stat('heures', fmt(st.hours, 0), st.hours, prev && prev.hours);
+    stat('séries', fmt(st.series), st.series, prev && prev.series);
+    stat('répétitions', fmt(st.reps), st.reps, prev && prev.reps);
+    stat('records battus', fmt(st.prs.length), st.prs.length, prev && prev.prs.length);
+    stat("semaines d'affilée", fmt(st.streak), st.streak, prev && prev.streak);
+    stat('tonnes soulevées', fmt(st.volume / 1000, 0), st.volume, prev && prev.volume);
+    if (prev) h('p', 'tiny muted', `Comparaison avec ${y - 1}${yearOf(m.sessions[0].start) === y - 1 && m.sessions[0].start > Date.UTC(y - 1, 0, 15) ? ` (commencée le ${GT.fmtDate(m.sessions[0].start)})` : ''}.`, hero);
+
+    // 2. Créneau et jour favoris
+    const g2 = h('div', 'grid two', null, root);
+    const hours = Array(24).fill(0);
+    S.forEach((s) => hours[new Date(s.start).getUTCHours()]++);
+    const SLOTS = [['Le matin', 5, 11], ['Le midi', 11, 14], ["L'après-midi", 14, 18], ['Le soir', 18, 24]];
+    const slotN = SLOTS.map(([l, a, b]) => ({ l, a, b, n: hours.slice(a, b).reduce((x, v) => x + v, 0) }));
+    const fav = slotN.reduce((a, b) => (b.n > a.n ? b : a));
+    const cc = card(g2, {
+      title: 'Ton créneau favori', sub: 'heure de début de tes séances',
+      table: () => ({ cols: [{ label: 'Créneau', get: 'l' }, { label: 'Séances', num: true, get: 'n' }, { label: 'Part', num: true, get: (x) => fmt((x.n / S.length) * 100) + ' %' }], rows: slotN }),
+    });
+    draw(GT.clock, cc, { hours, color: col.s1, arc: [fav.a, fav.b], center: [fav.l, `${fmt((fav.n / S.length) * 100)} % de tes séances`], label: 'Séances par heure de début' });
+    const dow = [0, 0, 0, 0, 0, 0, 0];
+    S.forEach((s) => dow[(new Date(s.start).getUTCDay() + 6) % 7]++);
+    const names = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+    const top = Math.max(...dow);
+    const favDays = names.filter((_, i) => dow[i] === top);
+    const dc = card(g2, {
+      title: 'Ton jour préféré', sub: `${favDays.join(' et ')} · ${plural(top, 'séance', 'séances')}`,
+      table: () => ({ cols: [{ label: 'Jour', get: 'l' }, { label: 'Séances', num: true, get: 'n' }], rows: names.map((l, i) => ({ l, n: dow[i] })) }),
+    });
+    h('div', 'retro-big', favDays.join(' & '), dc);
+    const dcol = h('div', null, null, dc);
+    draw(GT.columnChart, dcol, { data: names.map((n, i) => ({ label: n, short: n.slice(0, 3), value: dow[i], tip: plural(dow[i], 'séance', 'séances'), color: dow[i] === top ? css('--gold') : col.s1 })), yFmt: (v) => fmt(v), height: 200, labelEvery: 1, capLabels: true });
+
+    // 3. Les muscles qui ont porté la charge (séries de travail)
+    const AX = [['Dos', ['Dos']], ['Torse', ['Pectoraux']], ['Tronc', ['Abdos / gainage']], ['Épaules', ['Épaules']], ['Bras', ['Biceps', 'Triceps', 'Avant-bras / prise']], ['Jambes', ['Jambes']]];
+    const work = st.sets.filter((x) => x.type !== 'échauffement');
+    const axes = AX.map(([label, gs]) => ({ label, value: work.filter((x) => gs.includes(x.groupe)).length }));
+    const totalW = axes.reduce((a, x) => a + x.value, 0) || 1;
+    const ranked = [...axes].sort((a, b) => b.value - a.value);
+    ranked.slice(0, 3).forEach((a) => (a.top = true));
+    axes.forEach((a) => (a.display = `${fmt(a.value)} séries · ${fmt((a.value / totalW) * 100)} %`));
+    const g3 = h('div', 'grid two', null, root);
+    const rc = card(g3, {
+      title: 'Ils ont porté la charge', sub: `${ranked.slice(0, 3).map((a) => a.label).join(', ')} · séries de travail par zone`,
+      table: () => ({ cols: [{ label: 'Zone', get: 'label' }, { label: 'Séries', num: true, get: 'value' }, { label: 'Part', num: true, get: (a) => fmt((a.value / totalW) * 100) + ' %' }], rows: ranked }),
+    });
+    draw(GT.radar, rc, { axes, color: col.s1, label: 'Séries de travail par zone musculaire' });
+    const weakest = ranked[ranked.length - 1];
+    h('p', 'caption', `Zone la moins travaillée : ${weakest.label} (${fmt((weakest.value / totalW) * 100)} % des séries).`, rc.parentElement);
+
+    // 4. Les exercices phares
+    const perEx = {};
+    st.sets.forEach((x) => (perEx[x.exercice] = (perEx[x.exercice] || 0) + 1));
+    const topEx = Object.entries(perEx).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const ec = card(g3, { title: 'Tes exercices phares', sub: 'nombre de séries dans l’année', table: () => ({ cols: [{ label: 'Exercice', get: 0 }, { label: 'Séries', num: true, get: 1 }], rows: topEx }) });
+    const list = h('ol', 'retro-top', null, ec);
+    topEx.forEach(([name, n], i) => {
+      const li = h('li', i === 0 ? 'first' : '', null, list);
+      h('span', 'retro-rank', String(i + 1), li);
+      const mid = h('span', 'retro-ex', null, li);
+      h('strong', null, name, mid);
+      const bar = h('span', 'retro-bar', null, mid);
+      bar.style.width = (n / topEx[0][1]) * 100 + '%';
+      h('span', 'retro-n', `${fmt(n)} séries`, li);
+    });
+
+    // 5. Les plus grosses progressions de charge (1re séance de l'année → charge max de l'année)
+    const prog = [];
+    m.exos.forEach((e) => {
+      const hy = e.history.filter((x) => yearOf(x.t) === y && x.chargeMax !== null && x.chargeMax > 0);
+      if (hy.length < 2) return;
+      const startC = hy[0].chargeMax;
+      const best = hy.reduce((a, b) => (b.chargeMax > a.chargeMax ? b : a));
+      if (best.chargeMax > startC) prog.push({ name: e.name, from: startC, to: best.chargeMax, d: best.chargeMax - startC, pct: (best.chargeMax - startC) / startC, t: best.t });
+    });
+    prog.sort((a, b) => b.d - a.d);
+    const g4 = h('div', 'grid two', null, root);
+    const pc = card(g4, { title: `${plural(st.prs.length, 'record battu', 'records battus')}`, sub: 'tes plus grosses progressions de charge sur l’année', table: () => ({ cols: [{ label: 'Exercice', get: 'name' }, { label: 'Début d’année', num: true, get: (p) => fmt(p.from, 1) + ' kg' }, { label: 'Max', num: true, get: (p) => fmt(p.to, 1) + ' kg' }, { label: 'Gain', num: true, get: (p) => GT.fmtSigned(p.d) + ' kg' }], rows: prog }) });
+    const pl = h('ul', 'retro-prog', null, pc);
+    prog.slice(0, 5).forEach((p) => {
+      const li = h('li', null, null, pl);
+      h('span', 'medal', '🏅', li).setAttribute('aria-hidden', 'true');
+      const mid = h('span', null, null, li);
+      h('strong', null, p.name, mid);
+      const line = h('span', 'retro-fromto', null, mid);
+      h('span', 'muted', `${fmt(p.from, p.from % 1 ? 1 : 0)} → `, line);
+      h('b', null, `${fmt(p.to, p.to % 1 ? 1 : 0)} kg`, line);
+      h('span', 'gain', `${GT.fmtSigned(p.d)} kg`, li);
+    });
+
+    // 6. Les séances marquantes
+    const prBy = {};
+    st.prs.forEach((p) => (prBy[p.sid] = (prBy[p.sid] || 0) + 1));
+    const mostPr = Object.entries(prBy).sort((a, b) => b[1] - a[1])[0];
+    const longest = S.filter((s) => s.duree !== null).reduce((a, b) => (b.duree > a.duree ? b : a), S[0]);
+    const heaviest = S.reduce((a, b) => (b.volume > a.volume ? b : a));
+    const mc = card(g4, { title: 'Séances marquantes', sub: 'clique pour revoir le détail', expand: false });
+    const ml = h('div', 'retro-moments', null, mc);
+    const moment = (icon, label, value, s) => {
+      if (!s) return;
+      const b = h('button', 'retro-moment', null, ml);
+      b.type = 'button';
+      h('span', 'retro-moment-icon', icon, b).setAttribute('aria-hidden', 'true');
+      h('span', 'retro-lab', label, b);
+      h('strong', 'retro-moment-val', value, b);
+      h('span', 'muted small', `${s.titre} · ${GT.fmtDate(s.start, 'day')}`, b);
+      b.addEventListener('click', () => openSession(s.id));
+    };
+    if (mostPr) moment('🏆', 'Le plus de records', plural(mostPr[1], 'record', 'records'), m.byId.get(+mostPr[0]));
+    moment('⏱️', 'La plus longue', minToH(longest.duree || 0), longest);
+    moment('🏋️', 'La plus lourde', kgOrT(heaviest.volume), heaviest);
+
+    // 7. Mois par mois
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const ss = S.filter((s) => new Date(s.start).getUTCMonth() === i);
+      return { i, n: ss.length, vol: ss.reduce((a, s) => a + s.volume, 0) };
+    });
+    const bestM = months.reduce((a, b) => (b.n > a.n ? b : a));
+    const mName = (i) => GT.fmtDate(Date.UTC(y, i, 1), 'monthLong').split(' ')[0];
+    const yc = card(root, {
+      title: 'Mois par mois', sub: `ton mois le plus actif : ${mName(bestM.i)} (${plural(bestM.n, 'séance', 'séances')})`,
+      table: () => ({ cols: [{ label: 'Mois', get: (x) => mName(x.i) }, { label: 'Séances', num: true, get: 'n' }, { label: 'Volume (t)', num: true, get: (x) => fmt(x.vol / 1000, 1) }], rows: months }),
+    });
+    draw(GT.columnChart, yc, { data: months.map((x) => ({ label: mName(x.i), short: GT.fmtDate(Date.UTC(y, x.i, 1), 'month').split(' ')[0].replace('.', ''), value: x.n, tip: `${plural(x.n, 'séance', 'séances')} · ${kgOrT(x.vol)}`, color: x.i === bestM.i ? css('--gold') : col.s1 })), yFmt: (v) => fmt(v), height: 230, capLabels: true });
+    eventsCard(root, m.events.filter((e) => yearOf(e.debut) === y || yearOf(e.fin) === y), `Ce qui a marqué ${y}`, 'tes événements de l’année');
+  }
+
   /* ---------- Vue : Données ---------- */
   function viewDonnees(root) {
     const m = state.model, meta = state.meta || {};
@@ -987,7 +1163,7 @@
   }
 
   /* ---------- Navigation ---------- */
-  const VIEWS = { accueil: viewAccueil, poids: viewPoids, seances: viewSeances, exercices: viewExercices, goat: viewGoat, donnees: viewDonnees };
+  const VIEWS = { accueil: viewAccueil, poids: viewPoids, seances: viewSeances, exercices: viewExercices, retro: viewRetro, goat: viewGoat, donnees: viewDonnees };
 
   function go(tab) {
     state.tab = tab;

@@ -355,3 +355,49 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; }
 .toggle { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
 .toggle input { width: 18px; height: 18px; accent-color: var(--series-3); }
 .extra-title { margin: 14px 0 4px; font-size: 14px; }
+
+/* ---------- Rétrospective ---------- */
+.retro-hero { border-radius: 20px; padding: 26px 26px 20px; color: #fff; background: radial-gradient(120% 140% at 0% 0%, #1b64be 0%, #0e3d7e 45%, #0b1a33 100%); }
+.retro-hero .eyebrow { color: var(--gold); }
+.retro-hero h1 { font-size: clamp(26px, 4vw, 38px); letter-spacing: -0.02em; margin: 4px 0 2px; }
+.retro-hero .sub, .retro-hero .muted { color: rgba(255, 255, 255, 0.7); }
+.retro-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 18px; }
+.retro-stat { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; }
+.retro-num { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+.retro-lab { font-size: 13px; color: inherit; opacity: 0.75; }
+.retro-delta { font-size: 12px; font-weight: 700; margin-top: 4px; }
+.retro-delta.up { color: #7be08a; }
+.retro-delta.down { color: #ffb4b4; }
+.retro-big { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; margin: -4px 0 8px; }
+.chart .clock { display: block; margin: 0 auto; }
+.chart .clock-face { fill: none; stroke: var(--grid); stroke-width: 1; }
+.chart .clock-tick { stroke: var(--axis); stroke-width: 1; }
+.chart .clock-arc { fill: none; stroke: var(--gold); stroke-width: 6; stroke-linecap: round; }
+.chart .clock-bar { stroke-width: 6; stroke-linecap: round; }
+.chart .clock-bar.on { opacity: 0.7; }
+.chart .clock-hit { stroke: transparent; stroke-width: 18; cursor: pointer; outline: none; }
+.chart .clock-big { font-size: 17px; font-weight: 800; fill: var(--text); }
+.chart .clock-small { font-size: 12px; fill: var(--text-2); }
+.chart .radar-ring { fill: none; stroke: var(--grid); stroke-width: 1; }
+.chart .radar-label { font-size: 13px; fill: var(--text-2); }
+.chart .radar-label.top { fill: var(--text); font-weight: 700; }
+.retro-top { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.retro-top li { display: grid; grid-template-columns: 30px 1fr auto; gap: 12px; align-items: center; }
+.retro-rank { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: var(--surface-2); }
+.retro-top li.first .retro-rank { background: var(--gold); color: #fff; }
+.retro-ex { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.retro-ex strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.retro-bar { height: 8px; border-radius: 0 4px 4px 0; background: var(--series-1); }
+.retro-top li.first .retro-ex strong { font-size: 17px; }
+.retro-n { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.retro-prog { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.retro-prog li { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.retro-prog .medal { font-size: 22px; }
+.retro-prog strong { display: block; }
+.retro-fromto b { font-size: 18px; }
+.retro-prog .gain { font-weight: 800; color: var(--good); white-space: nowrap; }
+.retro-moments { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.retro-moment { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 14px; border-radius: 14px; border: 1px solid var(--border); background: linear-gradient(160deg, var(--surface-2), var(--surface)); cursor: pointer; }
+.retro-moment:hover { border-color: var(--gold); }
+.retro-moment-icon { font-size: 26px; margin-bottom: 4px; }
+.retro-moment-val { font-size: 22px; font-weight: 800; }

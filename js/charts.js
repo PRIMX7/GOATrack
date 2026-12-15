@@ -466,6 +466,85 @@
     wrap.scrollLeft = wrap.scrollWidth;
   };
 
+  /* ---------- Horloge 24 h : nombre de séances par heure de début ----------
+     hours : 24 valeurs ; arc : [heure début, heure fin] du créneau favori ; center : [grand texte, petit texte] */
+  GT.clock = function (container, o) {
+    container.replaceChildren();
+    container.classList.add('chart');
+    const S = Math.min(400, Math.max(260, container.clientWidth || 300));
+    const c = S / 2, r0 = S * 0.31, r1 = S * 0.48;
+    const svg = svgEl('svg', { width: S, height: S, viewBox: `0 0 ${S} ${S}`, role: 'img', 'aria-label': o.label || '', class: 'clock' }, container);
+    const ang = (hr) => (hr / 24) * 2 * Math.PI; // 00 h en bas, 06 h à gauche, 12 h en haut, 18 h à droite
+    const pt = (hr, r) => [c + r * Math.sin(ang(hr)) * -1, c + r * Math.cos(ang(hr))];
+    svgEl('circle', { cx: c, cy: c, r: r0, class: 'clock-face' }, svg);
+    for (let hr = 0; hr < 24; hr++) {
+      const [x1, y1] = pt(hr, r0 - 4), [x2, y2] = pt(hr, r0 - (hr % 6 ? 8 : 12));
+      svgEl('line', { x1, y1, x2, y2, class: 'clock-tick' }, svg);
+    }
+    [[0, '00'], [6, '06'], [12, '12'], [18, '18']].forEach(([hr, l]) => {
+      const [x, y] = pt(hr, r0 - 18);
+      const t = svgEl('text', { x, y: y + 4, 'text-anchor': 'middle', class: 'tick' }, svg);
+      t.textContent = l;
+    });
+    if (o.arc) {
+      const [a0, a1] = o.arc, rr = r0 + 5;
+      const [x0, y0] = pt(a0, rr), [x1, y1] = pt(a1, rr);
+      svgEl('path', { d: `M${x0},${y0} A${rr},${rr} 0 ${a1 - a0 > 12 ? 1 : 0} 1 ${x1},${y1}`, class: 'clock-arc' }, svg);
+    }
+    const max = Math.max(1, ...o.hours);
+    const tip = tooltip(container);
+    o.hours.forEach((n, hr) => {
+      if (!n) return;
+      const len = 8 + ((r1 - r0 - 8) * n) / max;
+      const [x1, y1] = pt(hr + 0.5, r0 + 10), [x2, y2] = pt(hr + 0.5, r0 + 10 + len);
+      const line = svgEl('line', { x1, y1, x2, y2, class: 'clock-bar', stroke: o.color }, svg);
+      const hit = svgEl('line', { x1, y1, x2, y2, class: 'clock-hit', tabindex: 0 }, svg);
+      const lab = `${String(hr).padStart(2, '0')} h – ${String(hr + 1).padStart(2, '0')} h`;
+      hit.setAttribute('aria-label', `${lab} : ${n} séances`);
+      const on = () => { line.classList.add('on'); tip.show(x2, y2, lab, [{ color: o.color, value: `${n} séance${n > 1 ? 's' : ''}` }]); };
+      const off = () => { line.classList.remove('on'); tip.hide(); };
+      hit.addEventListener('pointerenter', on); hit.addEventListener('focus', on);
+      hit.addEventListener('pointerleave', off); hit.addEventListener('blur', off);
+    });
+    if (o.center) {
+      const t1 = svgEl('text', { x: c, y: c + 2, 'text-anchor': 'middle', class: 'clock-big' }, svg); t1.textContent = o.center[0];
+      const t2 = svgEl('text', { x: c, y: c + 22, 'text-anchor': 'middle', class: 'clock-small' }, svg); t2.textContent = o.center[1];
+    }
+  };
+
+  /* ---------- Radar : une série, valeurs rapportées au maximum ---------- */
+  GT.radar = function (container, o) {
+    container.replaceChildren();
+    container.classList.add('chart');
+    const W = Math.max(260, container.clientWidth || 320), H = Math.min(360, W * 0.9);
+    const c = [W / 2, H / 2], R = Math.min(W * 0.32, H * 0.36);
+    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label || '' }, container);
+    const n = o.axes.length, max = Math.max(1, ...o.axes.map((a) => a.value));
+    const P = (i, r) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]; };
+    [0.25, 0.5, 0.75, 1].forEach((k) => {
+      svgEl('polygon', { points: o.axes.map((_, i) => P(i, R * k).join(',')).join(' '), class: 'radar-ring' }, svg);
+    });
+    o.axes.forEach((a, i) => {
+      const [x, y] = P(i, R);
+      svgEl('line', { x1: c[0], y1: c[1], x2: x, y2: y, class: 'radar-ring' }, svg);
+      const [lx, ly] = P(i, R + 22);
+      const t = svgEl('text', { x: lx, y: ly + 4, 'text-anchor': Math.abs(lx - c[0]) < 4 ? 'middle' : lx > c[0] ? 'start' : 'end', class: 'radar-label' + (a.top ? ' top' : '') }, svg);
+      t.textContent = a.label;
+    });
+    const pts = o.axes.map((a, i) => P(i, Math.max(R * 0.04, (R * a.value) / max)));
+    svgEl('polygon', { points: pts.map((p) => p.join(',')).join(' '), fill: o.color, 'fill-opacity': 0.18, stroke: o.color, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
+    const tip = tooltip(container);
+    pts.forEach(([x, y], i) => {
+      const a = o.axes[i];
+      svgEl('circle', { cx: x, cy: y, r: a.top ? 5 : 3.5, fill: o.color, class: 'dot' }, svg);
+      const hit = svgEl('circle', { cx: x, cy: y, r: 14, fill: 'transparent', tabindex: 0 }, svg);
+      hit.setAttribute('aria-label', `${a.label} : ${a.display || GT.fmt(a.value)}`);
+      const on = () => tip.show(x, y, a.label, [{ color: o.color, value: a.display || GT.fmt(a.value) }]);
+      hit.addEventListener('pointerenter', on); hit.addEventListener('focus', on);
+      hit.addEventListener('pointerleave', () => tip.hide()); hit.addEventListener('blur', () => tip.hide());
+    });
+  };
+
   /* ---------- Tableau (vue accessible de chaque graphique) ---------- */
   GT.table = function (container, cols, rows, opts = {}) {
     const wrap = h('div', 'table-wrap', null, container);
