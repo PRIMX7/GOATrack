@@ -971,14 +971,16 @@
       title: 'Ton créneau favori', sub: 'heure de début de tes séances',
       table: () => ({ cols: [{ label: 'Créneau', get: 'l' }, { label: 'Séances', num: true, get: 'n' }, { label: 'Part', num: true, get: (x) => fmt((x.n / S.length) * 100) + ' %' }], rows: slotN }),
     });
-    const startMin = S.reduce((a, s) => { const d = new Date(s.start); return a + d.getUTCHours() * 60 + d.getUTCMinutes(); }, 0) / S.length;
+    // Médiane plutôt que moyenne : les séances du midi ne tirent pas la valeur vers le bas
+    const median = (arr) => { const v = [...arr].sort((a, b) => a - b), k = Math.floor(v.length / 2); return v.length % 2 ? v[k] : (v[k - 1] + v[k]) / 2; };
+    const startMin = median(S.map((s) => { const d = new Date(s.start); return d.getUTCHours() * 60 + d.getUTCMinutes(); }));
     const hm = (mins) => `${Math.floor(mins / 60)} h ${String(Math.round(mins % 60)).padStart(2, '0')}`;
     draw(GT.clock, cc, { hours, color: col.s1, arc: [fav.a, fav.b], avg: startMin / 60, center: [fav.l, `${fmt((fav.n / S.length) * 100)} % de tes séances`], label: 'Séances par heure de début' });
     const durs = S.filter((s) => s.duree !== null);
     const avgRow = h('div', 'retro-avg', null, cc.parentElement);
     const avgItem = (icon, label, value) => { const d = h('div', null, null, avgRow); h('span', 'retro-avg-icon', icon, d).setAttribute('aria-hidden', 'true'); h('strong', null, value, d); h('span', 'muted small', label, d); };
-    avgItem('🕒', 'heure moyenne de début (aiguille dorée)', hm(startMin));
-    if (durs.length) avgItem('⏱️', 'durée moyenne d’une séance', hm(durs.reduce((a, s) => a + s.duree, 0) / durs.length));
+    avgItem('🕒', 'heure médiane de début (aiguille dorée) : la moitié de tes séances commence avant', hm(startMin));
+    if (durs.length) avgItem('⏱️', 'durée médiane d’une séance', hm(median(durs.map((s) => s.duree))));
     const dow = [0, 0, 0, 0, 0, 0, 0];
     S.forEach((s) => dow[(new Date(s.start).getUTCDay() + 6) % 7]++);
     const names = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
