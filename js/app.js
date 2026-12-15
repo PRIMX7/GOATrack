@@ -608,6 +608,18 @@
       return;
     }
     const ms = all.filter((x) => x.t >= from);
+    // Ratio épaules / taille : la silhouette en V, mesurée le même jour
+    const both = all.filter((x) => x.epaules !== null && x.taille !== null);
+    if (both.length) {
+      const last = both[both.length - 1], firstR = both[0];
+      const r = last.epaules / last.taille, r0 = firstR.epaules / firstR.taille;
+      const tiles = h('div', 'tiles', null, root);
+      tile(tiles, { label: 'Ratio épaules / taille', value: fmt(r, 2), note: `${fmt(last.epaules, 1)} ÷ ${fmt(last.taille, 1)} cm · plus il monte, plus la silhouette est en V`, delta: both.length > 1 ? `${GT.fmtSigned(r - r0, 2)} depuis le ${GT.fmtDate(firstR.t)}` : null, good: both.length > 1 ? r >= r0 : null });
+      const lp = lastMeasure(m, 'poitrine');
+      if (lp) tile(tiles, { label: 'Poitrine', value: fmt(lp.poitrine, 1), unit: 'cm', note: `mesurée le ${GT.fmtDate(lp.t)}` });
+      const lt = lastMeasure(m, 'taille');
+      if (lt) tile(tiles, { label: 'Tour de taille', value: fmt(lt.taille, 1), unit: 'cm', note: `mesuré le ${GT.fmtDate(lt.t)} · repère pour garder les abdos` });
+    }
     const KEYS = [['taille', 'Tour de taille', false], ['epaules', 'Épaules', true], ['poitrine', 'Poitrine', true], ['bras', 'Bras', true], ['cuisse', 'Cuisse', true]];
     const grid = h('div', 'grid pairs', null, root);
     KEYS.forEach(([k, name, upGood]) => {
