@@ -280,7 +280,7 @@
       title: 'Poids sur 12 mois', sub: 'kg, une mesure par pesée',
       table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: 'Poids (kg)', num: true, get: (p) => fmt(p.y, 1) }], rows: [...wpts].reverse() }),
     });
-    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: wpts }], unit: 'kg', refLines: obj ? [{ y: obj, label: 'Objectif' }] : [], gapDays: 60, gapLabel: 'aucune pesée', xDomain: [yearAgo, now], height: 230 });
+    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: wpts }], unit: 'kg', refLines: obj ? [{ y: obj, label: 'Objectif' }] : [], xDomain: [Math.max(yearAgo, wpts.length ? wpts[0].x : yearAgo), now], height: 230 });
 
     const weeks = [];
     for (let i = 11; i >= 0; i--) {
@@ -350,10 +350,10 @@
 
     const xDomain = [Math.min(f.t, isFinite(from) ? from : f.t), Math.max(l.t, now)];
     const wc = card(root, {
-      title: 'Évolution du poids', sub: 'kg · les zones grisées sont des périodes sans pesée',
+      title: 'Évolution du poids', sub: 'kg · une mesure par pesée',
       table: () => ({ cols: [{ label: 'Date', get: (x) => GT.fmtDate(x.t) }, { label: 'Heure', get: (x) => GT.fmtDate(x.t, 'time') }, { label: 'Poids (kg)', num: true, get: (x) => fmt(x.poids, 1) }], rows: [...w].reverse() }),
     });
-    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: w.map((x) => ({ x: x.t, y: x.poids })), area: false }], unit: 'kg', refLines: l.objectif ? [{ y: l.objectif, label: 'Objectif' }] : [], gapDays: 60, gapLabel: 'aucune pesée', xDomain, height: 300 });
+    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: w.map((x) => ({ x: x.t, y: x.poids })), area: false }], unit: 'kg', refLines: l.objectif ? [{ y: l.objectif, label: 'Objectif' }] : [], xDomain, height: 300 });
 
     h('h2', 'section-title', 'Composition corporelle', root);
     h('p', 'section-sub', 'Mesures de ta balance (impédancemètre). Elles varient avec l’hydratation : regarde la tendance, pas une pesée isolée.', root);
@@ -381,7 +381,7 @@
       });
       const dl = h('p', 'mini-delta ' + (good === true ? 'good' : good === false ? 'bad' : 'neutral'), `${GT.fmtSigned(d, dec)} ${unit === '%' ? 'pt' : unit} sur la période`.replace('  ', ' '), c.parentElement.querySelector('.card-head div'));
       dl.title = good === null ? '' : good ? 'dans le bon sens' : 'dans le mauvais sens';
-      draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: dec, unit, height: 160, gapDays: 60, gapLabel: '', xDomain, endLabel: false, maxDots: 40, tipDate: (t) => GT.fmtDate(t) });
+      draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: dec, unit, height: 160, xDomain, endLabel: false, maxDots: 40, tipDate: (t) => GT.fmtDate(t) });
     });
 
     const tc = card(root, { title: 'Toutes les pesées', sub: 'de la plus récente à la plus ancienne' });

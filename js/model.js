@@ -82,9 +82,14 @@
 
   const e1rm = (s) => (s.type !== 'échauffement' && s.charge > 0 && s.reps >= 1 && s.reps <= 12 ? s.charge * (1 + s.reps / 30) : null);
 
+  /* Début du suivi du poids : les pesées plus anciennes restent dans le fichier Excel
+     mais ne sont pas affichées (une pesée isolée en juillet 2025, puis 6 mois sans mesure). */
+  GT.WEIGHT_START = Date.UTC(2026, 0, 1);
+
   /** Données de base -> tout ce qu'affiche l'app. */
   GT.build = function (base) {
-    const { weights, groups } = base;
+    const { groups } = base;
+    const weights = base.weights.filter((w) => w.t >= GT.WEIGHT_START);
     const sessions = base.sessions.map((s) => ({ ...s, sets: [] }));
     const byId = new Map(sessions.map((s) => [s.id, s]));
     base.sets.forEach((st) => {
