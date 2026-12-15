@@ -620,8 +620,21 @@
       const lt = lastMeasure(m, 'taille');
       if (lt) tile(tiles, { label: 'Tour de taille', value: fmt(lt.taille, 1), unit: 'cm', note: `mesuré le ${GT.fmtDate(lt.t)} · repère pour garder les abdos` });
     }
-    const KEYS = [['taille', 'Tour de taille', false], ['epaules', 'Épaules', true], ['poitrine', 'Poitrine', true], ['bras', 'Bras', true], ['cuisse', 'Cuisse', true]];
+    const KEYS = [['taille', 'Tour de taille', false], ['epaules', 'Épaules', true], ['poitrine', 'Poitrine', true], ['cuisse', 'Cuisse', true]];
     const grid = h('div', 'grid pairs', null, root);
+    // Bras : droit et gauche sur le même graphique (même unité, une seule échelle)
+    const bD = ms.filter((x) => x.brasD !== null).map((x) => ({ x: x.t, y: x.brasD }));
+    const bG = ms.filter((x) => x.brasG !== null).map((x) => ({ x: x.t, y: x.brasG }));
+    if (bD.length || bG.length) {
+      const series = [{ name: 'Bras droit', color: col.s1, points: bD }, { name: 'Bras gauche', color: col.s2, points: bG }].filter((s) => s.points.length);
+      const lastBoth = [...ms].reverse().find((x) => x.brasD !== null && x.brasG !== null);
+      const c = card(grid, {
+        title: 'Bras', sub: series.map((s) => `${s.name.replace('Bras ', '')} ${fmt(s.points[s.points.length - 1].y, 1)} cm`).join(' · '), legend: series.length > 1 ? series : null,
+        table: () => ({ cols: [{ label: 'Date', get: (x) => GT.fmtDate(x.t) }, { label: 'Droit (cm)', num: true, get: (x) => (x.brasD !== null ? fmt(x.brasD, 1) : '') }, { label: 'Gauche (cm)', num: true, get: (x) => (x.brasG !== null ? fmt(x.brasG, 1) : '') }], rows: ms.filter((x) => x.brasD !== null || x.brasG !== null).reverse() }),
+      });
+      if (lastBoth) h('p', 'mini-delta neutral', `écart droit / gauche : ${fmt(Math.abs(lastBoth.brasD - lastBoth.brasG), 1)} cm${Math.abs(lastBoth.brasD - lastBoth.brasG) <= 1.5 ? ' (normal)' : ' (à surveiller)'}`, c.parentElement.querySelector('.card-head div'));
+      draw(GT.lineChart, c, { series, yDec: 1, unit: 'cm', height: 210, endLabel: false, tipDate: (t) => GT.fmtDate(t) });
+    }
     KEYS.forEach(([k, name, upGood]) => {
       const pts = ms.filter((x) => x[k] !== null).map((x) => ({ x: x.t, y: x[k] }));
       if (!pts.length) return;

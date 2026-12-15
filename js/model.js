@@ -84,10 +84,15 @@
         seances: num(o['Séances par semaine']), notes: str(o['Notes']),
       }))
       .sort((a, b) => a.debut - b.debut) : [];
-    const MES = [['taille', 'Tour de taille (cm)'], ['epaules', 'Épaules (cm)'], ['poitrine', 'Poitrine (cm)'], ['bras', 'Bras (cm)'], ['cuisse', 'Cuisse (cm)']];
+    const MES = [['taille', 'Tour de taille (cm)'], ['epaules', 'Épaules (cm)'], ['poitrine', 'Poitrine (cm)'], ['brasD', 'Bras droit (cm)'], ['brasG', 'Bras gauche (cm)'], ['cuisse', 'Cuisse (cm)']];
     const mesures = sheets['Mensurations'] ? objects(sheets['Mensurations'])
       .filter((o) => num(o['Date']) !== null)
-      .map((o) => { const m = { t: d(o['Date']), notes: str(o['Notes']) }; MES.forEach(([k, h]) => (m[k] = num(o[h]))); return m; })
+      .map((o) => {
+        const m = { t: d(o['Date']), notes: str(o['Notes']) };
+        MES.forEach(([k, h]) => (m[k] = num(o[h])));
+        if (m.brasD === null && num(o['Bras (cm)']) !== null) m.brasD = num(o['Bras (cm)']); // ancien fichier : une seule colonne Bras
+        return m;
+      })
       .filter((m) => MES.some(([k]) => m[k] !== null))
       .sort((a, b) => a.t - b.t) : [];
 
