@@ -91,8 +91,13 @@
       .filter((m) => MES.some(([k]) => m[k] !== null))
       .sort((a, b) => a.t - b.t) : [];
 
+    const events = sheets['Événements'] ? objects(sheets['Événements'])
+      .filter((o) => num(o['Début']) !== null && str(o['Titre']))
+      .map((o) => ({ debut: d(o['Début']), fin: num(o['Fin']) !== null ? d(o['Fin']) : d(o['Début']), titre: str(o['Titre']), note: str(o['Note']) }))
+      .sort((a, b) => a.debut - b.debut) : [];
+
     if (!weights.length && !sessions.length) throw new Error('Aucune pesée ni séance trouvée dans le fichier.');
-    return { weights, sessions, sets, groups, phases, mesures };
+    return { weights, sessions, sets, groups, phases, mesures, events };
   };
 
   const e1rm = (s) => (s.type !== 'échauffement' && s.charge > 0 && s.reps >= 1 && s.reps <= 12 ? s.charge * (1 + s.reps / 30) : null);
@@ -160,7 +165,7 @@
       });
     });
 
-    const model = { weights, sessions, groups, exos, prs, byId, mesures: base.mesures || [] };
+    const model = { weights, sessions, groups, exos, prs, byId, mesures: base.mesures || [], events: base.events || [] };
     planPhases(model, base.phases || []);
     model.rate = GT.weightRate(weights, GT.nowNaive(), 28);
     model.goat = goat(model);

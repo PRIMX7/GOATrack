@@ -181,6 +181,7 @@
       }
     });
   }
+  const eventBands = (m, labels = true) => m.events.map((e) => ({ x0: GT.dayStart(e.debut), x1: GT.dayStart(e.fin), name: e.titre, label: labels ? e.titre : '' }));
   const lastMeasure = (m, key) => { const ms = m.mesures.filter((x) => x[key] !== null); return ms.length ? ms[ms.length - 1] : null; };
 
   /* ---------- À retenir ---------- */
@@ -403,7 +404,7 @@
       title: 'Poids sur 12 mois', sub: 'kg, une mesure par pesée',
       table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: 'Poids (kg)', num: true, get: (p) => fmt(p.y, 1) }], rows: [...wpts].reverse() }),
     });
-    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: wpts }], unit: 'kg', refLines: ov.refLines, paths: ov.paths, markers: ov.markers, xDomain: [Math.max(yearAgo, wpts.length ? wpts[0].x : yearAgo), ov.xEnd], height: 230 });
+    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: wpts }], unit: 'kg', refLines: ov.refLines, paths: ov.paths, markers: ov.markers, bands: eventBands(m), xDomain: [Math.max(yearAgo, wpts.length ? wpts[0].x : yearAgo), ov.xEnd], height: 230 });
 
     const weeks = [];
     for (let i = 11; i >= 0; i--) {
@@ -480,7 +481,19 @@
       title: 'Évolution du poids', sub: m.phases.some((p) => p.fin) ? 'kg · les pointillés montrent la trajectoire visée pour chaque objectif' : 'kg · une mesure par pesée',
       table: () => ({ cols: [{ label: 'Date', get: (x) => GT.fmtDate(x.t) }, { label: 'Heure', get: (x) => GT.fmtDate(x.t, 'time') }, { label: 'Poids (kg)', num: true, get: (x) => fmt(x.poids, 1) }], rows: [...w].reverse() }),
     });
-    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: w.map((x) => ({ x: x.t, y: x.poids })), area: false }], unit: 'kg', refLines: ov.refLines, paths: ov.paths, markers: ov.markers, xDomain, height: 300 });
+    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: w.map((x) => ({ x: x.t, y: x.poids })), area: false }], unit: 'kg', refLines: ov.refLines, paths: ov.paths, markers: ov.markers, bands: eventBands(m), xDomain, height: 300 });
+
+    const evs = m.events.filter((e) => e.fin >= from);
+    if (evs.length) {
+      const ec = card(root, { title: 'Événements', sub: 'ce qui explique certaines variations · à compléter dans l’onglet Événements du fichier' });
+      const ul = h('ul', 'events', null, ec);
+      [...evs].reverse().forEach((e) => {
+        const li = h('li', null, null, ul);
+        h('strong', null, `📌 ${e.titre}`, li);
+        h('span', 'muted small', e.fin > e.debut ? `du ${GT.fmtDate(e.debut)} au ${GT.fmtDate(e.fin)}` : `le ${GT.fmtDate(e.debut)}`, li);
+        if (e.note) h('p', null, e.note, li);
+      });
+    }
 
     h('h2', 'section-title', 'Composition corporelle', root);
     h('p', 'section-sub', 'Mesures de ta balance (impédancemètre). Elles varient avec l’hydratation : regarde la tendance, pas une pesée isolée.', root);
@@ -508,7 +521,7 @@
       });
       const dl = h('p', 'mini-delta ' + (good === true ? 'good' : good === false ? 'bad' : 'neutral'), `${GT.fmtSigned(d, dec)} ${unit === '%' ? 'pt' : unit} sur la période`.replace('  ', ' '), c.parentElement.querySelector('.card-head div'));
       dl.title = good === null ? '' : good ? 'dans le bon sens' : 'dans le mauvais sens';
-      draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: dec, unit, height: 160, xDomain: xData, endLabel: false, maxDots: 40, tipDate: (t) => GT.fmtDate(t) });
+      draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: dec, unit, height: 160, xDomain: xData, bands: eventBands(m, false), endLabel: false, maxDots: 40, tipDate: (t) => GT.fmtDate(t) });
     });
 
     phasesSection(root);

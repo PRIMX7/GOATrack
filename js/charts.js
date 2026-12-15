@@ -185,6 +185,15 @@
       });
     }
 
+    // Événements (voyage, maladie…) : zone légère avec son titre, rappelée dans l'infobulle
+    const bands = (o.bands || []).map((b) => ({ ...b, a: Math.max(b.x0, x0), b: Math.min(b.x1 + DAY, x1) })).filter((b) => b.b > b.a);
+    bands.forEach((b) => {
+      svgEl('rect', { x: X(b.a), y: m.t, width: Math.max(2, X(b.b) - X(b.a)), height: ph, class: 'event-band' }, svg);
+      if (b.label) {
+        const t = svgEl('text', { x: (X(b.a) + X(b.b)) / 2, y: H - m.b - 6, 'text-anchor': 'middle', class: 'event-label' }, svg);
+        t.textContent = b.label;
+      }
+    });
     (o.markers || []).forEach((mk) => {
       // Un repère juste avant le début de l'axe (ex. début de phase le matin de la 1re pesée) est ramené au bord
       const xm = mk.x < x0 && x0 - mk.x < 3 * DAY ? x0 : mk.x;
@@ -254,6 +263,7 @@
         topY = Math.min(topY, Y(p.y));
         rows.push({ color: s.color, value: yFmt(p.y) + (o.unit ? ' ' + o.unit : ''), label: series.length > 1 ? s.name : p.label || '' });
       });
+      bands.forEach((b) => { if (xv >= b.x0 && xv < b.x1 + DAY) rows.push({ value: '📌 ' + b.name }); });
       tip.show(X(xv), topY, (o.tipDate || ((t) => GT.fmtDate(t, 'long')))(xv), rows);
     };
     const hide = () => { cross.setAttribute('visibility', 'hidden'); hl.forEach((c) => c.setAttribute('visibility', 'hidden')); tip.hide(); };
