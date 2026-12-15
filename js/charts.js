@@ -139,6 +139,15 @@
     if (x1 - x0 < DAY * 6) { x0 -= DAY * 3; x1 += DAY * 3; }
     let y0 = Math.min(...all.map((p) => p.y)), y1 = Math.max(...all.map((p) => p.y));
     (o.refLines || []).forEach((r) => { y0 = Math.min(y0, r.y); y1 = Math.max(y1, r.y); });
+    // Trajectoires cibles (segments inclinés), coupées aux bornes du graphique
+    const paths = (o.paths || []).map((pa) => {
+      const [a, b] = pa.points;
+      const xa = Math.max(a.x, x0), xb = Math.min(b.x, x1);
+      if (xb <= xa) return null;
+      const at = (x) => a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
+      return { ...pa, a: { x: xa, y: at(xa) }, b: { x: xb, y: at(xb) }, clipped: xb < b.x };
+    }).filter(Boolean);
+    paths.forEach((pa) => { y0 = Math.min(y0, pa.a.y, pa.b.y); y1 = Math.max(y1, pa.a.y, pa.b.y); });
     const pad = (y1 - y0) * 0.08 || Math.abs(y1) * 0.02 || 1;
     const ys = niceScale(o.zero ? 0 : y0 - pad, y1 + pad, H < 190 ? 3 : 5, o.zero);
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
@@ -176,6 +185,18 @@
       });
     }
 
+    (o.markers || []).forEach((mk) => {
+      if (mk.x < x0 || mk.x > x1) return;
+      svgEl('line', { x1: X(mk.x), x2: X(mk.x), y1: m.t, y2: H - m.b, class: 'marker' }, svg);
+      const t = svgEl('text', { x: X(mk.x) + 5, y: m.t + 10, class: 'ref-label' }, svg);
+      t.textContent = mk.label;
+    });
+    paths.forEach((pa) => {
+      svgEl('line', { x1: X(pa.a.x), y1: Y(pa.a.y), x2: X(pa.b.x), y2: Y(pa.b.y), class: 'ref' }, svg);
+      const up = pa.b.y >= pa.a.y;
+      const t = svgEl('text', { x: X(pa.b.x) - 2, y: Y(pa.b.y) + (up ? -8 : 16), 'text-anchor': 'end', class: 'ref-label' }, svg);
+      t.textContent = pa.clipped ? pa.label : `${pa.endLabel || pa.label} ${yFmt(pa.b.y)}`;
+    });
     (o.refLines || []).forEach((r) => {
       svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(r.y), y2: Y(r.y), class: 'ref' }, svg);
       const t = svgEl('text', { x: m.l + 6, y: Y(r.y) + (Y(r.y) > m.t + ph - 16 ? -6 : 14), 'text-anchor': 'start', class: 'ref-label' }, svg);
@@ -261,7 +282,7 @@
     const m = { l: 46, r: 14, t: 18, b: 28 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
     const yFmt = o.yFmt || ((v) => GT.compact(v));
-    const maxV = Math.max(...data.map((d) => d.value), o.avgLine ? o.avgLine.y : 0);
+    const maxV = Math.max(...data.map((d) => d.value), o.avgLine ? o.avgLine.y : 0, o.goalLine ? o.goalLine.y : 0);
     const ys = niceScale(0, maxV || 1, H < 190 ? 3 : 4, true);
     const Y = (v) => m.t + (1 - v / ys.hi) * ph;
     const band = pw / data.length;
@@ -303,6 +324,12 @@
       svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, class: 'ref' }, svg);
       const t = svgEl('text', { x: W - m.r - 2, y: yy - 6, 'text-anchor': 'end', class: 'ref-label' }, svg);
       t.textContent = `${o.avgLine.label} ${o.avgLine.fmt ? o.avgLine.fmt(o.avgLine.y) : yFmt(o.avgLine.y)}`;
+    }
+    if (o.goalLine) {
+      const yy = Y(o.goalLine.y);
+      svgEl('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, class: 'ref goal' }, svg);
+      const t = svgEl('text', { x: m.l + 4, y: yy - 6, 'text-anchor': 'start', class: 'ref-label' }, svg);
+      t.textContent = `${o.goalLine.label} ${yFmt(o.goalLine.y)}`;
     }
   };
 

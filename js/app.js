@@ -106,6 +106,31 @@
   };
   const minToH = (min) => (min >= 60 ? `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, '0')}` : `${Math.round(min)} min`);
 
+  /* ---------- Objectif de la phase en cours ---------- */
+  function goalState(m, current) {
+    const p = m.phase;
+    if (!p || p.cible === null || current === null) return null;
+    const rest = p.cible - current;
+    const reached = p.dir > 0 ? rest <= 0 : p.dir < 0 ? rest >= 0 : Math.abs(rest) < 0.5;
+    const frac = p.depart !== null && Math.abs(p.cible - p.depart) > 0.05 ? (current - p.depart) / (p.cible - p.depart) : reached ? 1 : 0;
+    return { p, rest, reached, frac: Math.max(0, Math.min(1, frac)) };
+  }
+  const phaseLabel = (p) => `${p.phase} : objectif ${fmt(p.cible, 1)} kg${p.fin ? ' le ' + GT.fmtDate(p.fin) : ''}`;
+
+  /** Trajectoire cible, repère de début de phase et fin d'axe du graphique de poids. */
+  function weightOverlay(m, from, now) {
+    const p = m.phase, o = { paths: [], markers: [], refLines: [], xEnd: now };
+    if (!p || p.cible === null) return o;
+    if (p.fin && p.depart !== null) {
+      const span = isFinite(from) ? Math.max(30 * DAY, (now - from) * 0.5) : Infinity;
+      o.xEnd = Math.max(now, Math.min(p.fin, now + span));
+      o.paths.push({ points: [{ x: p.debut, y: p.depart }, { x: p.fin, y: p.cible }], label: 'Trajectoire cible', endLabel: 'Objectif' });
+      o.markers.push({ x: p.debut, label: `Début ${p.phase.toLowerCase()}` });
+    } else o.refLines.push({ y: p.cible, label: 'Objectif' });
+    return o;
+  }
+  const lastMeasure = (m, key) => { const ms = m.mesures.filter((x) => x[key] !== null); return ms.length ? ms[ms.length - 1] : null; };
+
   /* ---------- À retenir ---------- */
   function insights(m) {
     const out = [];
@@ -114,19 +139,53 @@
     if (w.length) {
       const f = w[0], l = w[w.length - 1];
       const d = l.poids - f.poids;
-      out.push({ icon: d <= 0 ? '📉' : '📈', text: `${GT.fmtSigned(d)} kg depuis la première pesée du ${GT.fmtDate(f.t)} (${fmt(f.poids, 1)} → ${fmt(l.poids, 1)} kg).` });
-      if (l.objectif) {
-        const r = l.poids - l.objectif;
-        out.push(r > 0
-          ? { icon: '🎯', text: `Plus que ${fmt(r, 1)} kg pour atteindre ton objectif de ${fmt(l.objectif, 1)} kg.` }
-          : { icon: '🏆', text: `Objectif de ${fmt(l.objectif, 1)} kg atteint : tu es ${fmt(-r, 1)} kg en dessous.` });
+      if (!m.phase || !m.phase.fin) out.push({ icon: d <= 0 ? '📉' : '📈', text: `${GT.fmtSigned(d)} kg depuis la première pesée du ${GT.fmtDate(f.t)} (${fmt(f.poids, 1)} → ${fmt(l.poids, 1)} kg).` });
+      const gs = goalState(m, l.poids);
+      const days0 = Math.floor((now - l.t) / DAY);
+      if (gs) {
+        const p = gs.p;
+        out.push(gs.reached
+          ? { icon: '🏆', text: `${phaseLabel(p)}, atteint ! Tu es à ${fmt(l.poids, 1)} kg.` }
+          : { icon: '🎯', text: `${phaseLabel(p)}. Encore ${GT.fmtSigned(gs.rest)} kg${p.rythme !== null ? `, soit ${GT.fmtSigned(p.rythme, 2)} kg par semaine en moyenne` : ''}.` });
+        if (p.rythme !== null && p.dir !== 0 && !gs.reached) {
+          const rv = m.rate.value;
+          if (rv === null) {
+            if (days0 < 14) out.push({ icon: '⚖️', warn: true, text: 'Pas assez de pesées sur les 4 dernières semaines pour mesurer ton rythme : pèse-toi 3 ou 4 matins par semaine.' });
+          } else {
+            const txt = `Rythme des 4 dernières semaines : ${GT.fmtSigned(rv, 2)} kg par semaine (cible ${GT.fmtSigned(p.rythme, 2)}).`;
+            const slow = p.dir > 0 ? rv < p.rythme * 0.4 : rv > p.rythme * 0.4;
+            const fast = p.dir > 0 ? rv > Math.max(0.5, p.rythme * 2) : rv < Math.min(-1, p.rythme * 2);
+            if (slow) out.push({ icon: '🐢', warn: true, text: `${txt} C'est trop lent : ${p.dir > 0 ? 'ajoute' : 'retire'} environ 200 kcal par jour.` });
+            else if (fast) out.push({ icon: '🚀', warn: true, text: `${txt} C'est trop rapide : ${p.dir > 0 ? 'retire environ 200 kcal par jour pour garder tes abdos' : 'remange un peu pour protéger ton muscle'}.` });
+            else out.push({ icon: '✅', text: `${txt} Tu es dans la cible.` });
+          }
+        }
       }
       if ([f.graissePct, l.graissePct, f.maigre, l.maigre].every((v) => v !== null)) {
         out.push({ icon: '🧬', text: `Depuis la première pesée : graisse ${GT.fmtSigned(l.graissePct - f.graissePct)} point (${GT.fmtSigned(l.graisseKg - f.graisseKg)} kg), masse maigre ${GT.fmtSigned(l.maigre - f.maigre)} kg.` });
       }
-      const days = Math.floor((now - l.t) / DAY);
+      const days = days0;
       if (days >= 14) out.push({ icon: '⚖️', warn: true, text: `Dernière pesée il y a ${days} jours : pèse-toi pour garder la courbe à jour.` });
     }
+    // Tour de taille : le repère pour garder les abdos pendant une prise de masse
+    const ms = m.mesures.filter((x) => x.taille !== null);
+    const ph = m.phase;
+    if (ms.length >= 2) {
+      const start = ph ? ph.debut : ms[0].t;
+      const base = ms.find((x) => x.t >= GT.dayStart(start) - 7 * DAY) || ms[0];
+      const last = ms[ms.length - 1];
+      if (last !== base) {
+        const dw = last.taille - base.taille;
+        const wA = [...w].reverse().find((x) => x.t <= base.t + DAY), wB = [...w].reverse().find((x) => x.t <= last.t + DAY);
+        const dk = wA && wB ? ` pendant que ton poids a bougé de ${GT.fmtSigned(wB.poids - wA.poids)} kg` : '';
+        out.push(dw >= 2
+          ? { icon: '📏', warn: true, text: `Tour de taille ${GT.fmtSigned(dw)} cm depuis le ${GT.fmtDate(base.t)}${dk} : la prise devient moins propre, réduis un peu le surplus.` }
+          : { icon: '📏', text: `Tour de taille ${GT.fmtSigned(dw)} cm depuis le ${GT.fmtDate(base.t)}${dk} : prise propre.` });
+      }
+    } else if (ph && ph.dir > 0) {
+      out.push({ icon: '📏', text: 'Mesure ton tour de taille une fois par semaine (onglet Mensurations du fichier) : c’est le repère pour garder tes abdos pendant la prise de masse.' });
+    }
+
     const S = m.sessions;
     if (S.length) {
       const last = S[S.length - 1];
@@ -138,6 +197,12 @@
         const weeksBefore = Math.max(1, (Math.min(365, (now - S[0].start) / DAY) - 28) / 7);
         const rate = before.length / weeksBefore;
         out.push({ icon: '📅', text: `4 dernières semaines : ${plural(recent, 'séance', 'séances')} (${fmt(recent / 4, 1)} par semaine), contre ${fmt(rate, 1)} par semaine sur le reste de l'année.` });
+      }
+      if (m.goalSessions) {
+        const wk0 = GT.weekStart(now);
+        let ok = 0;
+        for (let i = 1; i <= 8; i++) { const ws = wk0 - i * 7 * DAY; if (S.filter((s) => s.start >= ws && s.start < ws + 7 * DAY).length >= m.goalSessions) ok++; }
+        out.push({ icon: '🎯', text: `Objectif de ${m.goalSessions} séances par semaine : atteint ${ok} semaine${ok > 1 ? 's' : ''} sur les 8 dernières.` });
       }
       const st = m.goat.streak;
       if (st.current >= 2) out.push({ icon: '🔥', text: `${st.current} semaines d'affilée avec au moins une séance (record : ${st.best}).` });
@@ -232,19 +297,23 @@
       h('p', 'sub', `Pesée ${daysAgo(l.t, now)} (${GT.fmtDate(l.t, 'day')}, ${GT.fmtDate(l.t, 'time')})`, pc);
       const row = h('div', 'kv', null, pc);
       const kv = (k, v, cls) => { const d = h('div', null, null, row); h('span', 'muted', k, d); h('strong', cls || '', v, d); };
-      kv('Depuis le début', GT.fmtSigned(l.poids - f.poids) + ' kg', l.poids <= f.poids ? 'good' : '');
+      const gs = goalState(m, l.poids);
+      if (gs && gs.p.depart !== null) kv('Depuis le début de la phase', GT.fmtSigned(l.poids - gs.p.depart) + ' kg');
+      else kv('Depuis le début', GT.fmtSigned(l.poids - f.poids) + ' kg');
       const prev = [...w].reverse().find((x) => x.t <= l.t - 28 * DAY);
       if (prev) kv('Sur 1 mois', GT.fmtSigned(l.poids - prev.poids) + ' kg');
       kv('Graisse', l.graissePct !== null ? fmt(l.graissePct, 1) + ' %' : '–');
-      if (l.objectif) {
-        const start = Math.max(...w.map((x) => x.poids));
-        const frac = start > l.objectif ? (start - l.poids) / (start - l.objectif) : 1;
+      const tt = lastMeasure(m, 'taille');
+      if (tt) kv('Tour de taille', fmt(tt.taille, 1) + ' cm');
+      if (gs) {
+        const p = gs.p;
         const og = h('div', 'goal', null, pc);
         const lab = h('div', 'goal-label', null, og);
-        h('span', null, `Objectif ${fmt(l.objectif, 1)} kg`, lab);
-        h('strong', null, l.poids > l.objectif ? `encore ${fmt(l.poids - l.objectif, 1)} kg` : 'atteint 🏆', lab);
-        meter(og, frac, 'Progression vers l’objectif de poids');
-        h('p', 'tiny muted', `${fmt(Math.min(1, frac) * 100)} % du chemin depuis ton poids max (${fmt(start, 1)} kg)`, og);
+        h('span', null, `${p.phase} · objectif ${fmt(p.cible, 1)} kg${p.fin ? ' le ' + GT.fmtDate(p.fin, 'day') : ''}`, lab);
+        h('strong', null, gs.reached ? 'atteint 🏆' : `encore ${GT.fmtSigned(gs.rest)} kg`, lab);
+        meter(og, gs.frac, 'Progression vers l’objectif de poids');
+        const rv = m.rate.value;
+        h('p', 'tiny muted', `${fmt(gs.frac * 100)} % du chemin depuis ${p.depart !== null ? fmt(p.depart, 1) + ' kg' : 'le début'}${p.rythme !== null ? ` · rythme visé ${GT.fmtSigned(p.rythme, 2)} kg/sem. · ton rythme ${rv !== null ? GT.fmtSigned(rv, 2) + ' kg/sem.' : 'à mesurer (pèse-toi plus souvent)'}` : ''}`, og);
       }
     } else h('p', 'empty', 'Aucune pesée pour l’instant.', pc);
 
@@ -256,7 +325,9 @@
     const wk = GT.weekStart(now);
     const thisWeek = S.filter((s) => s.start >= wk).length;
     const avg12 = S.filter((s) => s.start >= wk - 12 * 7 * DAY && s.start < wk).length / 12;
-    tile(tiles, { label: 'Cette semaine', value: fmt(thisWeek), unit: thisWeek > 1 ? 'séances' : 'séance', note: `moyenne sur 12 semaines : ${fmt(avg12, 1)}` });
+    const goalS = m.goalSessions;
+    const tw = tile(tiles, { label: 'Cette semaine', value: fmt(thisWeek), unit: goalS ? `/ ${goalS} séances` : thisWeek > 1 ? 'séances' : 'séance', note: `moyenne sur 12 semaines : ${fmt(avg12, 1)}` });
+    if (goalS) meter(tw, thisWeek / goalS, 'Séances de la semaine par rapport à l’objectif');
     const ms = GT.monthStart(now);
     const thisMonth = S.filter((s) => s.start >= ms);
     tile(tiles, { label: 'Ce mois-ci', value: fmt(thisMonth.length), unit: thisMonth.length > 1 ? 'séances' : 'séance', note: `${kgOrT(thisMonth.reduce((a, s) => a + s.volume, 0))} soulevés` });
@@ -275,12 +346,12 @@
     const grid = h('div', 'grid two', null, root);
     const yearAgo = GT.addMonths(now, -12);
     const wpts = w.filter((x) => x.t >= yearAgo).map((x) => ({ x: x.t, y: x.poids }));
-    const obj = w.length ? w[w.length - 1].objectif : null;
+    const ov = weightOverlay(m, yearAgo, now);
     const wc = card(grid, {
       title: 'Poids sur 12 mois', sub: 'kg, une mesure par pesée',
       table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: 'Poids (kg)', num: true, get: (p) => fmt(p.y, 1) }], rows: [...wpts].reverse() }),
     });
-    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: wpts }], unit: 'kg', refLines: obj ? [{ y: obj, label: 'Objectif' }] : [], xDomain: [Math.max(yearAgo, wpts.length ? wpts[0].x : yearAgo), now], height: 230 });
+    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: wpts }], unit: 'kg', refLines: ov.refLines, paths: ov.paths, markers: ov.markers, xDomain: [Math.max(yearAgo, wpts.length ? wpts[0].x : yearAgo), ov.xEnd], height: 230 });
 
     const weeks = [];
     for (let i = 11; i >= 0; i--) {
@@ -292,7 +363,7 @@
       title: 'Séances par semaine', sub: '12 dernières semaines',
       table: () => ({ cols: [{ label: 'Semaine', get: 'label' }, { label: 'Séances', num: true, get: 'value' }, { label: 'Détail', get: 'tip' }], rows: [...weeks].reverse() }),
     });
-    draw(GT.columnChart, sc, { data: weeks, color: col.s1, yFmt: (v) => fmt(v), height: 230, avgLine: { y: avg12, label: 'Moyenne', fmt: (v) => fmt(v, 1) } });
+    draw(GT.columnChart, sc, { data: weeks, color: col.s1, yFmt: (v) => fmt(v), height: 230, avgLine: { y: avg12, label: 'Moyenne', fmt: (v) => fmt(v, 1) }, goalLine: goalS ? { y: goalS, label: 'Objectif' } : null });
 
     const lists = h('div', 'grid two', null, root);
     const lsc = card(lists, { title: 'Dernières séances' });
@@ -346,14 +417,18 @@
     tile(tiles, { label: 'Plus bas', value: fmt(lo.poids, 1), unit: 'kg', note: GT.fmtDate(lo.t) });
     tile(tiles, { label: 'Plus haut', value: fmt(hi.poids, 1), unit: 'kg', note: GT.fmtDate(hi.t) });
     tile(tiles, { label: 'Moyenne', value: fmt(w.reduce((a, b) => a + b.poids, 0) / w.length, 1), unit: 'kg', note: plural(w.length, 'pesée', 'pesées') });
-    if (l.objectif) tile(tiles, { label: 'Objectif', value: fmt(l.objectif, 1), unit: 'kg', note: l.poids > l.objectif ? `encore ${fmt(l.poids - l.objectif, 1)} kg` : 'atteint 🏆' });
+    const gs = goalState(m, l.poids);
+    if (gs) tile(tiles, { label: `Objectif (${gs.p.phase.toLowerCase()})`, value: fmt(gs.p.cible, 1), unit: 'kg', note: gs.reached ? 'atteint 🏆' : `encore ${GT.fmtSigned(gs.rest)} kg${gs.p.fin ? ' d’ici le ' + GT.fmtDate(gs.p.fin) : ''}` });
+    if (gs && gs.p.rythme !== null) tile(tiles, { label: 'Rythme sur 4 semaines', value: m.rate.value !== null ? GT.fmtSigned(m.rate.value, 2) : '–', unit: 'kg/sem.', note: `cible ${GT.fmtSigned(gs.p.rythme, 2)} kg/sem.${m.rate.value === null ? ' · pèse-toi 3-4 fois par semaine' : ''}` });
 
-    const xDomain = [Math.min(f.t, isFinite(from) ? from : f.t), Math.max(l.t, now)];
+    const ov = weightOverlay(m, from, now);
+    const xDomain = [Math.min(f.t, isFinite(from) ? from : f.t), Math.max(l.t, ov.xEnd)];
+    const xData = [xDomain[0], Math.max(l.t, now)];
     const wc = card(root, {
-      title: 'Évolution du poids', sub: 'kg · une mesure par pesée',
+      title: 'Évolution du poids', sub: m.phase && m.phase.fin ? 'kg · la ligne pointillée montre la trajectoire visée pour la phase en cours' : 'kg · une mesure par pesée',
       table: () => ({ cols: [{ label: 'Date', get: (x) => GT.fmtDate(x.t) }, { label: 'Heure', get: (x) => GT.fmtDate(x.t, 'time') }, { label: 'Poids (kg)', num: true, get: (x) => fmt(x.poids, 1) }], rows: [...w].reverse() }),
     });
-    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: w.map((x) => ({ x: x.t, y: x.poids })), area: false }], unit: 'kg', refLines: l.objectif ? [{ y: l.objectif, label: 'Objectif' }] : [], xDomain, height: 300 });
+    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: w.map((x) => ({ x: x.t, y: x.poids })), area: false }], unit: 'kg', refLines: ov.refLines, paths: ov.paths, markers: ov.markers, xDomain, height: 300 });
 
     h('h2', 'section-title', 'Composition corporelle', root);
     h('p', 'section-sub', 'Mesures de ta balance (impédancemètre). Elles varient avec l’hydratation : regarde la tendance, pas une pesée isolée.', root);
@@ -381,8 +456,10 @@
       });
       const dl = h('p', 'mini-delta ' + (good === true ? 'good' : good === false ? 'bad' : 'neutral'), `${GT.fmtSigned(d, dec)} ${unit === '%' ? 'pt' : unit} sur la période`.replace('  ', ' '), c.parentElement.querySelector('.card-head div'));
       dl.title = good === null ? '' : good ? 'dans le bon sens' : 'dans le mauvais sens';
-      draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: dec, unit, height: 160, xDomain, endLabel: false, maxDots: 40, tipDate: (t) => GT.fmtDate(t) });
+      draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: dec, unit, height: 160, xDomain: xData, endLabel: false, maxDots: 40, tipDate: (t) => GT.fmtDate(t) });
     });
+
+    mensurations(root, from, now);
 
     const tc = card(root, { title: 'Toutes les pesées', sub: 'de la plus récente à la plus ancienne' });
     GT.table(tc, [
@@ -393,6 +470,37 @@
       { label: 'Métab. kcal', num: true, get: (x) => fmt(x.metab) }, { label: 'Âge métab.', num: true, get: (x) => fmt(x.ageMetab) },
       { label: 'Obésité %', num: true, get: (x) => fmt(x.obesite, 2) },
     ], [...w].reverse());
+  }
+
+  function mensurations(root, from, now) {
+    const m = state.model, col = C();
+    h('h2', 'section-title', 'Mensurations', root);
+    h('p', 'section-sub', 'Le tour de taille dit si la prise de masse reste propre ; épaules, poitrine et bras montrent la carrure qui se construit.', root);
+    const all = m.mesures;
+    if (!all.length) {
+      const c = card(root, { title: 'Pas encore de mesure' });
+      h('p', null, 'Ajoute une ligne par semaine dans l’onglet Mensurations de ton fichier Excel, puis réimporte-le depuis l’onglet Données.', c);
+      const ul = h('ul', 'rules', null, c);
+      h('li', null, 'Tour de taille : au niveau du nombril, le matin à jeun, ventre relâché.', ul);
+      h('li', null, 'Épaules : tour complet au point le plus large, bras le long du corps.', ul);
+      h('li', null, 'Bras : contracté, au plus gros du biceps. Poitrine et cuisse : au plus large.', ul);
+      return;
+    }
+    const ms = all.filter((x) => x.t >= from);
+    const KEYS = [['taille', 'Tour de taille', false], ['epaules', 'Épaules', true], ['poitrine', 'Poitrine', true], ['bras', 'Bras', true], ['cuisse', 'Cuisse', true]];
+    const grid = h('div', 'grid multiples', null, root);
+    KEYS.forEach(([k, name, upGood]) => {
+      const pts = ms.filter((x) => x[k] !== null).map((x) => ({ x: x.t, y: x[k] }));
+      if (!pts.length) return;
+      const d = pts[pts.length - 1].y - pts[0].y;
+      const good = Math.abs(d) < 0.05 ? null : (d > 0) === upGood;
+      const c = card(grid, {
+        title: name, sub: `${fmt(pts[pts.length - 1].y, 1)} cm`,
+        table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: `${name} (cm)`, num: true, get: (p) => fmt(p.y, 1) }], rows: [...pts].reverse() }),
+      });
+      h('p', 'mini-delta ' + (good === true ? 'good' : good === false ? 'bad' : 'neutral'), `${GT.fmtSigned(d, 1)} cm sur la période`, c.parentElement.querySelector('.card-head div'));
+      draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: 1, unit: 'cm', height: 160, endLabel: false, tipDate: (t) => GT.fmtDate(t) });
+    });
   }
 
   /* ---------- Vue : Séances ---------- */
@@ -453,7 +561,7 @@
       table: () => ({ cols: [{ label: byMonth ? 'Mois' : 'Semaine', get: 'label' }, { label: 'Séances', num: true, get: 'n' }, { label: 'Temps', get: (b) => minToH(b.min) }], rows: [...buckets].reverse() }),
     });
     const avgN = buckets.reduce((a, b) => a + b.n, 0) / buckets.length;
-    draw(GT.columnChart, fc, { data: buckets.map((b) => ({ label: b.label, short: b.short, value: b.n, tip: `${plural(b.n, 'séance', 'séances')} · ${minToH(b.min)}` })), color: col.s1, yFmt: (v) => fmt(v), avgLine: { y: avgN, label: 'Moyenne', fmt: (v) => fmt(v, 1) } });
+    draw(GT.columnChart, fc, { data: buckets.map((b) => ({ label: b.label, short: b.short, value: b.n, tip: `${plural(b.n, 'séance', 'séances')} · ${minToH(b.min)}` })), color: col.s1, yFmt: (v) => fmt(v), avgLine: { y: avgN, label: 'Moyenne', fmt: (v) => fmt(v, 1) }, goalLine: m.goalSessions ? { y: byMonth ? Math.round((m.goalSessions * 52) / 12) : m.goalSessions, label: 'Objectif' } : null });
     const vc = card(grid, {
       title: `Volume par ${unitLbl}`, sub: 'tonnes soulevées (charge × reps, échauffement compris)',
       table: () => ({ cols: [{ label: byMonth ? 'Mois' : 'Semaine', get: 'label' }, { label: 'Volume (t)', num: true, get: (b) => fmt(b.vol / 1000, 1) }], rows: [...buckets].reverse() }),
@@ -651,6 +759,7 @@
       row('Séances', m.sessions.length ? `${fmt(m.sessions.length)} (du ${GT.fmtDate(m.sessions[0].start)} au ${GT.fmtDate(m.sessions[m.sessions.length - 1].start)})` : '0');
       row('Séries', fmt(m.goat.series));
       row('Exercices', fmt(m.exos.size));
+      row('Mensurations', m.mesures.length ? `${fmt(m.mesures.length)} (dernière le ${GT.fmtDate(m.mesures[m.mesures.length - 1].t)})` : 'aucune pour l’instant');
       const unclassified = [...m.exos.values()].filter((e) => e.groupe === 'À classer').map((e) => e.name);
       if (unclassified.length) row('Exercices sans groupe', unclassified.join(', ') + ' (ajoute-les dans l’onglet Exercices du fichier)');
       const clear = h('button', 'danger', 'Effacer les données de ce navigateur', c);
@@ -660,6 +769,14 @@
           GT.clear(); state.model = null; state.meta = null; go('accueil');
         }
       });
+    }
+    if (m && m.phases.length) {
+      const oc = card(root, { title: 'Tes objectifs', sub: 'à modifier dans l’onglet Objectifs du fichier Excel' });
+      GT.table(oc, [
+        { label: 'Phase', get: (p) => p.phase + (p === m.phase ? ' (en cours)' : '') }, { label: 'Début', get: (p) => GT.fmtDate(p.debut) }, { label: 'Fin', get: (p) => (p.fin ? GT.fmtDate(p.fin) : '') },
+        { label: 'Départ', num: true, get: (p) => (p.depart !== null ? fmt(p.depart, 1) + ' kg' : '') }, { label: 'Objectif', num: true, get: (p) => (p.cible !== null ? fmt(p.cible, 1) + ' kg' : '') },
+        { label: 'Rythme', num: true, get: (p) => (p.rythme !== null ? GT.fmtSigned(p.rythme, 2) + ' kg/sem.' : '') }, { label: 'Séances/sem.', num: true, get: (p) => p.seances ?? '' }, { label: 'Notes', get: 'notes' },
+      ], m.phases);
     }
     const pc = card(root, { title: 'Confidentialité' });
     h('p', null, 'Le fichier est lu directement dans ton navigateur. Rien n’est envoyé sur internet : les données restent sur cet appareil (stockage local du navigateur) jusqu’à ce que tu les effaces.', pc);

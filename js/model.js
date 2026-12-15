@@ -76,8 +76,23 @@
         };
       });
 
+    // Onglets facultatifs : objectifs (phases) et mensurations
+    const phases = sheets['Objectifs'] ? objects(sheets['Objectifs'])
+      .filter((o) => str(o['Phase']) && num(o['Début']) !== null)
+      .map((o) => ({
+        phase: str(o['Phase']), debut: d(o['Début']), fin: d(o['Fin']), cible: num(o['Poids cible (kg)']),
+        seances: num(o['Séances par semaine']), notes: str(o['Notes']),
+      }))
+      .sort((a, b) => a.debut - b.debut) : [];
+    const MES = [['taille', 'Tour de taille (cm)'], ['epaules', 'Épaules (cm)'], ['poitrine', 'Poitrine (cm)'], ['bras', 'Bras (cm)'], ['cuisse', 'Cuisse (cm)']];
+    const mesures = sheets['Mensurations'] ? objects(sheets['Mensurations'])
+      .filter((o) => num(o['Date']) !== null)
+      .map((o) => { const m = { t: d(o['Date']), notes: str(o['Notes']) }; MES.forEach(([k, h]) => (m[k] = num(o[h]))); return m; })
+      .filter((m) => MES.some(([k]) => m[k] !== null))
+      .sort((a, b) => a.t - b.t) : [];
+
     if (!weights.length && !sessions.length) throw new Error('Aucune pesée ni séance trouvée dans le fichier.');
-    return { weights, sessions, sets, groups };
+    return { weights, sessions, sets, groups, phases, mesures };
   };
 
   const e1rm = (s) => (s.type !== 'échauffement' && s.charge > 0 && s.reps >= 1 && s.reps <= 12 ? s.charge * (1 + s.reps / 30) : null);
@@ -145,9 +160,46 @@
       });
     });
 
-    const model = { weights, sessions, groups, exos, prs, byId };
+    const model = { weights, sessions, groups, exos, prs, byId, mesures: base.mesures || [] };
+    planPhases(model, base.phases || []);
+    model.rate = GT.weightRate(weights, GT.nowNaive(), 28);
     model.goat = goat(model);
     return model;
+  };
+
+  /* ---------- Objectifs : phases et rythme ---------- */
+  function planPhases(model, raw) {
+    const w = model.weights, now = GT.nowNaive();
+    const weightAt = (t) => {
+      const before = w.filter((x) => x.t < GT.dayStart(t) + DAY);
+      return before.length ? before[before.length - 1].poids : (w.find((x) => x.t >= t) || {}).poids ?? null;
+    };
+    const phases = raw.map((p) => {
+      const depart = weightAt(p.debut);
+      const dir = p.cible !== null && depart !== null ? Math.sign(Math.round((p.cible - depart) * 10)) : /masse/i.test(p.phase) ? 1 : /sèche/i.test(p.phase) ? -1 : 0;
+      const rythme = p.cible !== null && depart !== null && p.fin > p.debut ? (p.cible - depart) / ((p.fin - p.debut) / (7 * DAY)) : null;
+      return { ...p, depart, dir, rythme };
+    });
+    // Sans onglet Objectifs : on reprend l'objectif réglé dans la balance
+    if (!phases.length && w.length && w[w.length - 1].objectif) {
+      const obj = w[w.length - 1].objectif;
+      phases.push({ phase: 'Objectif', debut: w[0].t, fin: null, cible: obj, seances: null, notes: '', depart: w[0].poids, dir: Math.sign(obj - w[0].poids), rythme: null });
+    }
+    const started = phases.filter((p) => p.debut <= now);
+    model.phases = phases;
+    model.phase = started.length ? started[started.length - 1] : phases[0] || null;
+    model.goalSessions = (model.phase && model.phase.seances) || null;
+  }
+
+  /** Rythme de poids (kg par semaine) : pente de la droite de tendance sur les N derniers jours. */
+  GT.weightRate = function (weights, now, days) {
+    const pts = weights.filter((x) => x.t > now - days * DAY);
+    if (pts.length < 3 || pts[pts.length - 1].t - pts[0].t < 10 * DAY) return { value: null, n: pts.length };
+    const xs = pts.map((p) => p.t / (7 * DAY)), ys = pts.map((p) => p.poids);
+    const mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
+    let sxy = 0, den = 0;
+    xs.forEach((x, i) => { sxy += (x - mx) * (ys[i] - my); den += (x - mx) ** 2; });
+    return { value: den ? sxy / den : null, n: pts.length };
   };
 
   /* ---------- Dates ---------- */
@@ -214,7 +266,13 @@
     const w = m.weights;
     const maxW = w.length ? Math.max(...w.map((x) => x.poids)) : null;
     const minW = w.length ? Math.min(...w.map((x) => x.poids)) : null;
-    const obj = w.length ? w[w.length - 1].objectif : null;
+    const ph = m.phase;
+    const obj = ph ? ph.cible : null;
+    const inPhase = ph ? w.filter((x) => x.t >= GT.dayStart(ph.debut)) : [];
+    const goalReached = obj !== null && inPhase.length > 0 && (ph.dir > 0 ? Math.max(...inPhase.map((x) => x.poids)) >= obj : Math.min(...inPhase.map((x) => x.poids)) <= obj);
+    const perWeek = {};
+    m.sessions.forEach((s) => { const k = GT.weekStart(s.start); perWeek[k] = (perWeek[k] || 0) + 1; });
+    const perfectWeeks = Object.values(perWeek).filter((n) => n >= 4).length;
     const bestE1 = Math.max(0, ...[...m.exos.values()].map((e) => e.best || 0));
     const early = m.sessions.filter((s) => new Date(s.start).getUTCHours() < 9).length;
 
@@ -239,10 +297,11 @@
       B('🌅', 'Lève-tôt', '10 séances commencées avant 9 h', early, 10),
       B('⏱️', '100 heures', '100 h d’entraînement', minutes / 60, 100, 'h'),
       B('⚖️', 'Moins 5', 'Perdre 5 kg par rapport au poids max', maxW !== null ? maxW - w[w.length - 1].poids : 0, 5, 'kg'),
-      B('🎯', 'Objectif atteint', obj !== null ? `Passer sous l’objectif de ${String(obj).replace('.', ',')} kg` : 'Passer sous l’objectif de poids', obj !== null && minW !== null ? (minW <= obj ? 1 : 0) : 0, 1),
+      B('✅', 'Semaines parfaites', '10 semaines avec au moins 4 séances', perfectWeeks, 10),
+      B('🎯', 'Objectif de phase', obj !== null ? `${ph.dir > 0 ? 'Atteindre' : 'Passer sous'} ${String(obj).replace('.', ',')} kg (${ph.phase.toLowerCase()})` : 'Atteindre l’objectif de poids de la phase', goalReached ? 1 : 0, 1),
     ];
     const goalBadge = badges[badges.length - 1];
-    if (!goalBadge.done && obj !== null && w.length) goalBadge.progressText = `encore ${String((w[w.length - 1].poids - obj).toFixed(1)).replace('.', ',')} kg`;
+    if (!goalBadge.done && obj !== null && w.length) goalBadge.progressText = `encore ${ph.dir > 0 ? '+' : ''}${String(Math.abs(w[w.length - 1].poids - obj).toFixed(1)).replace('.', ',')} kg`;
     return { xp, parts, level, next, progress, index: li, badges, streak: st, volume, series, minutes };
   }
 

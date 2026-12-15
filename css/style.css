@@ -283,3 +283,5 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; }
 @media (max-width: 600px) {
   .data-table td { white-space: nowrap; }
 }
+.chart .marker { stroke: var(--axis); stroke-width: 1; }
+.chart .ref.goal { stroke: var(--text); stroke-dasharray: 2 3; stroke-width: 1.5; }
