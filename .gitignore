@@ -1,0 +1,5 @@
+# Données personnelles : gardées en local uniquement
+data/
+*.xlsx
+*.xls
+*.csv
