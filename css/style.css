@@ -408,3 +408,4 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.2; }
 .retro-avg-icon { grid-row: span 2; font-size: 22px; }
 .retro-avg strong { font-size: 22px; font-weight: 800; }
 @media (max-width: 600px) { .retro-avg { grid-template-columns: 1fr; } }
+.grid.pairs > .span-all { grid-column: 1 / -1; }

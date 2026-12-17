@@ -237,6 +237,8 @@
       if (e.note) h('p', null, e.note, li);
     });
   }
+  // Grille deux par deux : une carte seule sur la dernière ligne prend toute la largeur
+  const evenGrid = (grid) => { if (grid.children.length % 2) grid.lastElementChild.classList.add('span-all'); };
   const lastMeasure = (m, key) => { const ms = m.mesures.filter((x) => x[key] !== null); return ms.length ? ms[ms.length - 1] : null; };
 
   /* ---------- À retenir : cartes courtes et colorées ----------
@@ -557,6 +559,7 @@
       ['ageMetab', 'Âge métabolique', 'ans', 0, false],
       ['obesite', "Degré d'obésité", '%', 1, null],
       ['prot', 'Protéines', '%', 1, null],
+      ['visc', 'Graisse viscérale', '', 1, false],
     ];
     METRICS.forEach(([k, name, unit, dec, upGood]) => {
       const pts = w.filter((x) => x[k] !== null && x[k] !== undefined).map((x) => ({ x: x.t, y: x[k] }));
@@ -567,10 +570,11 @@
         title: name, sub: `${fmt(pts[pts.length - 1].y, dec)} ${unit}`.trim(),
         table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: `${name}${unit ? ' (' + unit + ')' : ''}`, num: true, get: (p) => fmt(p.y, dec) }], rows: [...pts].reverse() }),
       });
-      const dl = h('p', 'mini-delta ' + (good === true ? 'good' : good === false ? 'bad' : 'neutral'), `${GT.fmtSigned(d, dec)} ${unit === '%' ? 'pt' : unit} sur la période`.replace('  ', ' '), c.parentElement.querySelector('.card-head div'));
+      const dl = h('p', 'mini-delta ' + (pts.length > 1 && good === true ? 'good' : pts.length > 1 && good === false ? 'bad' : 'neutral'), pts.length > 1 ? `${GT.fmtSigned(d, dec)} ${unit === '%' ? 'pt' : unit} sur la période`.replace('  ', ' ') : `première mesure le ${GT.fmtDate(pts[0].x)}`, c.parentElement.querySelector('.card-head div'));
       dl.title = good === null ? '' : good ? 'dans le bon sens' : 'dans le mauvais sens';
       draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: dec, unit, height: 210, xDomain: xData, bands: eventBands(m, false), endLabel: false, maxDots: 40, tipDate: (t) => GT.fmtDate(t) });
     });
+    evenGrid(grid);
 
     phasesSection(root);
     mensurations(root, from, now);
@@ -647,6 +651,7 @@
       h('p', 'mini-delta ' + (good === true ? 'good' : good === false ? 'bad' : 'neutral'), pts.length > 1 ? `${GT.fmtSigned(d, 1)} cm sur la période` : `première mesure le ${GT.fmtDate(pts[0].x)}`, c.parentElement.querySelector('.card-head div'));
       draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: 1, unit: 'cm', height: 210, endLabel: false, tipDate: (t) => GT.fmtDate(t) });
     });
+    evenGrid(grid);
   }
 
   /* ---------- Vue : Séances ---------- */
