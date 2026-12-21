@@ -1125,6 +1125,7 @@
     const m = state.model, meta = state.meta || {};
     const ic = card(root, { title: 'Mettre à jour mes données', sub: 'Choisis ton fichier GOATrack_base.xlsx après l’avoir complété dans Excel.' });
     importZone(ic);
+    h('p', 'tiny muted', 'Astuce : après tes exports Hevy et balance, double-clique sur outils/mettre_a_jour.bat pour compléter le fichier Excel automatiquement, puis réimporte-le ici.', ic);
     if (m) {
       const c = card(root, { title: 'Données chargées' });
       const dl = h('dl', 'facts', null, c);

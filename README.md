@@ -10,6 +10,18 @@ Suivi du poids, de la composition corporelle et des séances de sport, avec un s
 
 Le fichier est lu dans le navigateur : rien n'est envoyé sur internet.
 
+## Mettre à jour les données chaque semaine
+
+1. **Hevy** : Profil → Réglages → Exporter et importer des données → Exporter les entraînements. Le fichier `workout_data.csv` arrive dans Téléchargements.
+2. **Balance** (facultatif) : exporte tes mesures depuis l'app de la balance (fichier `okok-…-weight.xls`) et mets-le aussi dans Téléchargements.
+3. Double-clique sur `outils/mettre_a_jour.bat` (ou lance `python outils/mettre_a_jour.py`).
+   Le script ajoute à `data/GOATrack_base.xlsx` uniquement les séances et les pesées qui manquent, et garde une sauvegarde dans `data/sauvegardes/`.
+4. Dans l'app, onglet **Données**, réimporte le fichier.
+
+Le script cherche les exports dans `data/imports/` puis dans Téléchargements, et prend le plus récent. Les nouveaux exercices sont ajoutés « À classer » : choisis leur groupe musculaire dans l'onglet Exercices du fichier. La fréquence cardiaque n'est pas dans l'export Hevy : elle se saisit à la main (colonne FC moyenne de l'onglet Séances).
+
+Dépendances : Python 3 avec `openpyxl` et `xlrd` (installées automatiquement par le `.bat` si besoin).
+
 ## Onglets
 
 - **Accueil** : poids actuel, progression vers l'objectif, niveau GOAT, chiffres clés, points à retenir, dernières séances et derniers records.
