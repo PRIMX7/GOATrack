@@ -356,6 +356,7 @@
     tile(tiles, { label: 'Séries', value: fmt(s.series), note: `${s.echec} à l'échec` });
     tile(tiles, { label: 'Volume', value: kgOrT(s.volume) });
     if (s.distance) tile(tiles, { label: 'Distance', value: fmt(s.distance, 2), unit: 'km' });
+    if (s.fc) tile(tiles, { label: 'Fréquence cardiaque', value: fmt(s.fc), unit: 'bpm', note: 'moyenne de la séance' });
     const prs = state.model.prs.filter((p) => p.sid === s.id);
     if (prs.length) {
       const p = h('div', 'pr-strip', null, box);
@@ -751,6 +752,7 @@
       { label: 'Date', get: (s) => GT.fmtDate(s.start) }, { label: 'Séance', get: 'titre' }, { label: 'Catégorie', get: 'categorie' },
       { label: 'Durée', num: true, get: (s) => (s.duree !== null ? minToH(s.duree) : '') }, { label: 'Exercices', num: true, get: 'exercices' },
       { label: 'Séries', num: true, get: 'series' }, { label: 'Volume', num: true, get: (s) => fmt(s.volume) + ' kg' },
+      { label: 'FC moy.', num: true, get: (s) => (s.fc ? fmt(s.fc) + ' bpm' : '') },
     ], rows.slice(0, state.sessionsShown), {
       onRow: (tr, s) => {
         tr.tabIndex = 0;

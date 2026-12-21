@@ -52,7 +52,7 @@
       .map((o) => ({
         id: num(o['ID séance']), start: d(o['Début']), end: d(o['Fin']),
         titre: str(o['Titre']), categorie: str(o['Catégorie']) || 'Non classée',
-        description: str(o['Description']), ressenti: num(o['Ressenti (1-5)']),
+        description: str(o['Description']), ressenti: num(o['Ressenti (1-5)']), fc: num(o['FC moyenne (bpm)']),
       }))
       .sort((a, b) => a.start - b.start);
 
