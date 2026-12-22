@@ -238,7 +238,7 @@
     });
   }
   // Grille deux par deux : une carte seule sur la dernière ligne prend toute la largeur
-  const evenGrid = (grid) => { if (grid.children.length % 2) grid.lastElementChild.classList.add('span-all'); };
+  const evenGrid = (grid) => { if (!grid.children.length) { grid.remove(); return; } if (grid.children.length % 2) grid.lastElementChild.classList.add('span-all'); };
   const lastMeasure = (m, key) => { const ms = m.mesures.filter((x) => x[key] !== null); return ms.length ? ms[ms.length - 1] : null; };
 
   /* ---------- À retenir : cartes courtes et colorées ----------
@@ -1003,20 +1003,53 @@
     const lab = (x) => GT.fmtDate(x.jour, 'day').replace('.', '');
     const nights = N.map((x) => ({ ...x, label: lab(x), long: `Nuit du ${GT.fmtDate(x.jour - DAY, 'day')} au ${GT.fmtDate(x.jour, 'long')}`, short: x.duree < GOAL }));
     const tableRows = () => ({ cols: [{ label: 'Réveil', get: (x) => GT.fmtDate(x.jour) }, { label: 'Coucher', get: (x) => clock(x.coucherMin) }, { label: 'Lever', get: (x) => clock(x.leverMin) }, { label: 'Durée', num: true, get: (x) => hmDur(x.duree) }, { label: 'Score', num: true, get: (x) => x.score ?? '' }], rows: [...nights].reverse() });
-    const g = h('div', 'grid two', null, root);
-    const dc = card(g, { title: 'Durée de chaque nuit', sub: 'heures · en orange, les nuits sous l’objectif de 7 h 30', table: tableRows });
-    draw(GT.columnChart, dc, { data: nights.map((x) => ({ label: x.long, short: x.label, value: x.duree / 60, tip: hmDur(x.duree), color: x.short ? col.s2 : col.s1 })), yFmt: (v) => fmt(v, v % 1 ? 1 : 0) + ' h', goalLine: { y: GOAL / 60, label: 'Objectif', fmt: () => '7 h 30' }, avgLine: { y: avg / 60, label: 'Moyenne', fmt: () => hmDur(avg) }, height: 250 });
-    const hc = card(g, { title: 'Horaires', sub: 'une barre par nuit, du coucher (en haut) au lever (en bas)', table: tableRows });
-    draw(GT.sleepChart, hc, { nights, color: col.s1, colorShort: col.s2, label: 'Heures de coucher et de lever' });
-    if (scores.length >= 2) {
-      const sc = card(root, { title: 'Score de sommeil', sub: 'donné par Samsung Health', table: tableRows });
-      draw(GT.lineChart, sc, { series: [{ name: 'Score', color: col.s1, points: scores.map((x) => ({ x: x.jour, y: x.score })) }], yDec: 0, height: 200, tipDate: (t) => GT.fmtDate(t) });
+    // Longues périodes : une barre par semaine ou par mois (médiane), sinon une barre par nuit
+    const mean = (arr) => arr.reduce((a, v) => a + v, 0) / arr.length;
+    const span = (N[N.length - 1].jour - N[0].jour) / DAY;
+    const mode = N.length <= 100 ? 'nuit' : span <= 400 ? 'semaine' : 'mois';
+    let bars = nights;
+    if (mode !== 'nuit') {
+      const by = new Map();
+      nights.forEach((x) => { const k = mode === 'mois' ? GT.monthStart(x.jour) : GT.weekStart(x.jour); if (!by.has(k)) by.set(k, []); by.get(k).push(x); });
+      bars = [...by].map(([k, a]) => {
+        const du = Math.round(mean(a.map((x) => x.duree)));
+        return { jour: k, duree: du, short: du < GOAL, coucherMin: Math.round(medianOf(a.map((x) => x.coucherMin))), leverMin: Math.round(medianOf(a.map((x) => x.leverMin))), score: null, n: a.length,
+          label: mode === 'mois' ? GT.fmtDate(k, 'month').replace('.', '') : GT.fmtDate(k, 'day').replace('.', ''), long: `${mode === 'mois' ? GT.fmtDate(k, 'monthLong') : 'Semaine du ' + GT.fmtDate(k, 'day')} (${plural(a.length, 'nuit', 'nuits')})` };
+      });
     }
+    const per = mode === 'nuit' ? 'nuit' : mode;
+    const g = h('div', 'grid two', null, root);
+    const dc = card(g, { title: mode === 'nuit' ? 'Durée de chaque nuit' : `Durée moyenne par ${mode}`, sub: 'heures · en orange, sous l’objectif de 7 h 30', table: tableRows });
+    draw(GT.columnChart, dc, { data: bars.map((x) => ({ label: x.long, short: x.label, value: x.duree / 60, tip: hmDur(x.duree), color: x.short ? col.s2 : col.s1 })), yFmt: (v) => fmt(v, v % 1 ? 1 : 0) + ' h', goalLine: { y: GOAL / 60, label: 'Objectif', fmt: () => '7 h 30' }, avgLine: { y: avg / 60, label: 'Moyenne', fmt: () => hmDur(avg) }, height: 250 });
+    const hc = card(g, { title: 'Horaires', sub: `une barre par ${per}, du coucher (en haut) au lever (en bas)${mode === 'nuit' ? '' : ' · médianes'}`, table: tableRows });
+    draw(GT.sleepChart, hc, { nights: bars, color: col.s1, colorShort: col.s2, label: 'Heures de coucher et de lever' });
+
+    // Phases de sommeil (montre)
+    const ph = N.filter((x) => x.leger !== null && x.leger !== undefined && x.rem !== null && x.rem !== undefined);
+    if (ph.length) {
+      const av = (k) => Math.round(mean(ph.map((x) => x[k] || 0)));
+      const data = [['Profond', 'profond', 1], ['Léger', 'leger', 2], ['Paradoxal (rêves)', 'rem', 3], ['Éveil', 'eveil', 4]].map(([label, k, s]) => ({ label, value: av(k), color: `var(--series-${s})`, dark: s === 4, display: hmDur(av(k)) }));
+      const pc = card(root, { title: 'Phases de sommeil', sub: `nuit moyenne sur ${plural(ph.length, 'nuit mesurée', 'nuits mesurées')} par la montre`, table: () => ({ cols: [{ label: 'Phase', get: 'label' }, { label: 'Durée moyenne', num: true, get: 'display' }], rows: data }) });
+      draw(GT.segbar, pc, { data });
+    }
+
+    // Score et récupération : une courbe par mesure
+    const METR = [['score', 'Score de sommeil', '', 'donné par Samsung Health'], ['energie', 'Score d’énergie', '', 'forme du jour estimée par Samsung Health'], ['fcNuit', 'Cœur pendant le sommeil', 'bpm', 'plus bas = mieux récupéré, en général'], ['vfc', 'Variabilité cardiaque (VFC)', 'ms', 'plus haut = mieux récupéré, en général']];
+    const mg = h('div', 'grid pairs', null, root);
+    METR.forEach(([k, title, unit, sub]) => {
+      const src = N.filter((x) => x[k] !== null && x[k] !== undefined);
+      if (src.length < 2) return;
+      let pts = src.map((x) => ({ x: x.jour, y: x[k] }));
+      if (mode !== 'nuit') { const by = new Map(); src.forEach((x) => { const q = mode === 'mois' ? GT.monthStart(x.jour) : GT.weekStart(x.jour); if (!by.has(q)) by.set(q, []); by.get(q).push(x[k]); }); pts = [...by].map(([q, a]) => ({ x: q, y: mean(a) })); }
+      const mc = card(mg, { title, sub: `${sub} · moyenne ${fmt(mean(src.map((x) => x[k])))}${unit ? ' ' + unit : ''}${mode === 'nuit' ? '' : ` · un point par ${mode}`}`, table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: title, num: true, get: (p) => fmt(p.y) }], rows: [...pts].reverse() }) });
+      draw(GT.lineChart, mc, { series: [{ name: title, color: col.s1, points: pts }], yDec: 0, unit, height: 200, maxDots: 40, endLabel: false, tipDate: (t) => (mode === 'mois' ? GT.fmtDate(t, 'monthLong') : mode === 'semaine' ? 'Semaine du ' + GT.fmtDate(t, 'day') : GT.fmtDate(t)) });
+    });
+    evenGrid(mg);
 
     // Sommeil et séances : la séance du jour comparée selon la nuit d'avant
     const byDay = new Map(all.map((x) => [x.jour, x]));
     const pairs = m.sessions.map((s) => ({ s, n: byDay.get(GT.dayStart(s.start)) })).filter((p) => p.n && p.n.fin <= p.s.start);
-    const lc = card(root, { title: 'Sommeil et séances', sub: 'la séance du jour selon la nuit d’avant', expand: false });
+    const lc = card(root, { title: 'Sommeil et séances', sub: 'la séance du jour selon la nuit d’avant · sur tout l’historique', expand: false });
     const groups = [['Nuit ≥ 7 h 30', pairs.filter((p) => p.n.duree >= GOAL)], ['Nuit < 7 h 30', pairs.filter((p) => p.n.duree < GOAL)]];
     if (groups.every(([, arr]) => arr.length >= 2)) {
       const prBy = {};
@@ -1266,14 +1299,15 @@
     if (!m) { viewWelcome(root); return; }
 
     // 1. Nouveaux exports
-    const ic = card(root, { title: 'Ajouter mes nouveaux exports', sub: 'Export Hevy (.csv) et/ou export de la balance (.xls) : seul ce qui manque est ajouté.', expand: false });
+    const ic = card(root, { title: 'Ajouter mes nouveaux exports', sub: 'Hevy, balance ou sommeil Samsung Health : seul ce qui manque est ajouté.', expand: false });
     exportsZone(ic);
     const help = h('details', 'help', null, ic);
     h('summary', null, 'Comment exporter depuis le téléphone ?', help);
     const ul = h('ul', 'rules', null, help);
     h('li', null, 'Hevy : Profil → Réglages (⚙️) → Exporter et importer des données → Exporter les entraînements. Enregistre le fichier, puis choisis-le ici.', ul);
     h('li', null, 'Balance : dans l’app de la balance, exporte tes mesures (fichier okok-…-weight.xls), puis choisis-le ici.', ul);
-    h('li', null, 'Tu peux choisir les deux fichiers en même temps.', ul);
+    h('li', null, 'Sommeil Samsung Health (facultatif, l’export est long) : Réglages → Télécharger les données personnelles, puis choisis ensemble les fichiers …shealth.sleep…, …sleep_stage… et …vitality_score… du dossier Download/Samsung Health.', ul);
+    h('li', null, 'Tu peux choisir plusieurs fichiers en même temps.', ul);
 
     // 2. Sauvegarde
     const bs = backupState();
@@ -1346,7 +1380,7 @@
     input.accept = '.csv,text/csv,.xls,application/vnd.ms-excel,text/comma-separated-values';
     h('span', 'drop-icon', '📥', zone).setAttribute('aria-hidden', 'true');
     h('strong', null, 'Choisir les exports', zone);
-    h('span', 'muted', 'workout_data.csv (Hevy) · okok-…-weight.xls (balance)', zone);
+    h('span', 'muted', 'Hevy (.csv) · balance (.xls) · sommeil Samsung Health (.csv)', zone);
     const out = h('div', 'import-result', null, parent);
     out.setAttribute('role', 'status');
     const handle = async (files) => {
@@ -1354,9 +1388,11 @@
       out.replaceChildren();
       const lines = [];
       let changed = false;
+      const samsung = [];
       for (const f of files) {
         try {
           const r = await GT.readAnyFile(f);
+          if (r.kind === 'samsung') { samsung.push(r.data); continue; }
           if (r.kind === 'csv') {
             const res = GT.mergeHevyCsv(state.base, r.data);
             changed = changed || res.added.length > 0;
@@ -1373,6 +1409,15 @@
         } catch (err) {
           lines.push({ ok: false, text: `${f.name} : ${err.message || 'fichier illisible'}` });
         }
+      }
+      if (samsung.length) {
+        try {
+          const res = GT.mergeSamsung(state.base, samsung);
+          if (res.added || res.updated) changed = true;
+          if (res.kinds.length) lines.push({ ok: true, text: `Samsung Health : ${plural(res.added, 'nouvelle nuit', 'nouvelles nuits')}`, items: res.updated ? [`phases ou scores renseignés sur ${plural(res.updated, 'nuit', 'nuits')}`] : [] });
+          if (res.kinds.length && !res.kinds.includes('sleep') && !res.updated) lines.push({ ok: true, warn: true, text: 'Choisis aussi le fichier com.samsung.shealth.sleep : c’est lui qui contient les nuits.' });
+          if (res.ignored.length) lines.push({ ok: true, warn: true, text: 'Fichiers Samsung non utilisés', items: res.ignored });
+        } catch (err) { lines.push({ ok: false, text: `Samsung Health : ${err.message || 'fichier illisible'}` }); }
       }
       if (changed) await commit();
       const box = document.querySelector('.import-result') || out;
@@ -1453,7 +1498,9 @@
           if (dur < 60 || dur > 16 * 60) { bad.push(GT.fmtDate(wake)); return; }
           const ex = state.base.sleep.find((x) => GT.dayStart(x.fin) === wake);
           const val = { debut, fin, score: s === '' || s === null ? null : +s };
-          if (ex) Object.assign(ex, val); else state.base.sleep.push({ ...val, profond: null, notes: '' });
+          if (ex && ex.source === 'montre' && Math.floor(ex.debut / 60000) === Math.floor(debut / 60000) && Math.floor(ex.fin / 60000) === Math.floor(fin / 60000)) ex.score = val.score; // heures inchangées : on garde les mesures de la montre
+          else if (ex) Object.assign(ex, val, { duree: null, source: 'saisie', profond: null, leger: null, rem: null, eveil: null });
+          else state.base.sleep.push({ ...val, profond: null, notes: '' });
           n++;
         });
         if (bad.length) alert(`Durée invraisemblable pour la nuit du ${bad.join(', ')} : vérifie les heures.`);

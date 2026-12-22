@@ -104,7 +104,8 @@
     // Sommeil : une ligne par nuit, repérée par la date du réveil
     const sleep = sheets['Sommeil'] ? objects(sheets['Sommeil'])
       .filter((o) => num(o['Coucher']) !== null && num(o['Lever']) !== null)
-      .map((o) => ({ debut: d(o['Coucher']), fin: d(o['Lever']), score: num(o['Score']), profond: num(o['Sommeil profond (min)']), notes: str(o['Notes']) }))
+      .map((o) => ({ debut: d(o['Coucher']), fin: d(o['Lever']), duree: num(o['Durée (min)']), score: num(o['Score']), profond: num(o['Sommeil profond (min)']), leger: num(o['Sommeil léger (min)']), rem: num(o['Sommeil paradoxal (min)']), eveil: num(o['Éveil (min)']),
+        energie: num(o["Score d'énergie"]), fcNuit: num(o['FC sommeil (bpm)']), vfc: num(o['VFC (ms)']), source: str(o['Source']) || 'saisie', notes: str(o['Notes']) }))
       .filter((x) => x.fin > x.debut)
       .sort((a, b) => a.fin - b.fin) : [];
 
@@ -183,7 +184,7 @@
       const jour = GT.dayStart(x.fin);
       const c = new Date(x.debut), coucherMin = c.getUTCHours() * 60 + c.getUTCMinutes();
       const l = new Date(x.fin);
-      return { ...x, jour, duree: Math.round((x.fin - x.debut) / 60000), coucherMin: coucherMin < 12 * 60 ? coucherMin + 24 * 60 : coucherMin, leverMin: l.getUTCHours() * 60 + l.getUTCMinutes() };
+      return { ...x, jour, duree: x.source === 'montre' && x.duree ? x.duree : Math.round((x.fin - x.debut) / 60000), coucherMin: coucherMin < 12 * 60 ? coucherMin + 24 * 60 : coucherMin, leverMin: l.getUTCHours() * 60 + l.getUTCMinutes() };
     }).sort((a, b) => a.fin - b.fin);
     planPhases(model, base.phases || []);
     model.rate = GT.weightRate(weights, GT.nowNaive(), 28);

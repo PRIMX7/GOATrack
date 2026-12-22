@@ -131,6 +131,87 @@
     return { added: added.sort((a, b) => a.t - b.t) };
   };
 
+  /* ---------- Samsung Health : sommeil (export « Télécharger les données personnelles ») ----------
+     Trois fichiers utiles : sleep (nuits), sleep_stage (phases), vitality_score (score d'énergie).
+     Les heures y sont en temps universel, avec le décalage local à part : on convertit en heure locale.
+     Seules les nuits mesurées par la montre (avec un score) sont gardées, pas les estimations du téléphone. */
+  function samsungRows(text) {
+    text = text.replace(/^\ufeff/, '');
+    const nl = text.indexOf('\n');
+    const kind = text.slice(0, nl).split(',')[0].trim();
+    if (text.indexOf('"') >= 0) { // champs entre guillemets : lecture complète
+      return { kind, rows: parseCsv(text.slice(nl + 1)).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.replace(/^com\.samsung\.s?health\.sleep\./, ''), v]))) };
+    }
+    const lines = text.slice(nl + 1).split(/\r?\n/);
+    const head = lines.shift().split(',').map((h) => h.trim().replace(/^com\.samsung\.s?health\.sleep\./, ''));
+    return { kind, rows: lines.filter(Boolean).map((l) => { const c = l.split(','), o = {}; head.forEach((h, i) => { if (h) o[h] = c[i]; }); return o; }) };
+  }
+  function samsungTime(s, offset) {
+    const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(s || ''), z = /([+-])(\d{2})(\d{2})/.exec(offset || '');
+    if (!m || !z) return null;
+    return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) + (z[1] === '-' ? -1 : 1) * (+z[2] * 60 + +z[3]) * 60000;
+  }
+  const dayOfT = (t) => Math.floor(t / DAY) * DAY;
+  const STAGES = { 40001: 'eveil', 40002: 'leger', 40003: 'profond', 40004: 'rem' };
+
+  /** texts : contenus des fichiers Samsung choisis ensemble. Renvoie { added, updated, kinds, ignored }. */
+  GT.mergeSamsung = function (base, texts) {
+    base.sleep = base.sleep || [];
+    const files = {}, ignored = [];
+    texts.forEach((t) => {
+      const { kind, rows } = samsungRows(t);
+      if (/\.sleep$/.test(kind)) files.sleep = rows;
+      else if (/\.sleep_stage$/.test(kind)) files.stage = rows;
+      else if (/\.vitality_score$/.test(kind)) files.vitality = rows;
+      else ignored.push(kind);
+    });
+    const byDay = new Map(base.sleep.map((x) => [dayOfT(x.fin), x]));
+    let added = 0; const touched = new Set();
+
+    if (files.sleep) {
+      const seg = files.sleep.filter((r) => n(r.sleep_score) !== null)
+        .map((r) => ({ a: samsungTime(r.start_time, r.time_offset), b: samsungTime(r.end_time, r.time_offset), score: n(r.sleep_score), combi: r.combined_id || null }))
+        .filter((s) => s.a !== null && s.b > s.a).sort((x, y) => x.a - y.a);
+      // Nuit coupée en plusieurs morceaux : réunie si Samsung la relie ou si l'interruption dure 90 min au plus
+      const nights = [];
+      seg.forEach((s) => {
+        const p = nights[nights.length - 1];
+        if (p && s.a >= p.fin && ((s.combi && s.combi === p.combi) || (s.a - p.fin <= 90 * 60000 && dayOfT(s.b) === dayOfT(p.fin)))) { p.fin = s.b; p.duree += Math.round((s.b - s.a) / 60000); p.score = null; } else if (!p || s.a >= p.fin) nights.push({ debut: s.a, fin: s.b, duree: Math.round((s.b - s.a) / 60000), score: s.score, combi: s.combi });
+      });
+      const best = new Map(); // une nuit par jour de réveil : la plus longue, les siestes sont laissées de côté
+      nights.forEach((x) => { const d = dayOfT(x.fin), o = best.get(d), hr = new Date(x.debut).getUTCHours(); if (hr >= 11 && hr < 19) return; if (x.duree >= 120 && (!o || x.duree > o.duree)) best.set(d, x); });
+      best.forEach((x, d) => {
+        const ex = byDay.get(d);
+        if (!ex) {
+          const night = { debut: x.debut, fin: x.fin, duree: x.duree, score: x.score, notes: '', source: 'montre' };
+          base.sleep.push(night); byDay.set(d, night); added++;
+        } else if (ex.source === 'montre') Object.assign(ex, { debut: x.debut, fin: x.fin, duree: x.duree, score: x.score });
+        else if ((ex.score === null || ex.score === undefined) && x.score !== null) { ex.score = x.score; touched.add(ex); } // saisie à la main : heures conservées
+      });
+    }
+    base.sleep.sort((a, b) => a.fin - b.fin);
+
+    if (files.stage) {
+      const st = files.stage.map((r) => ({ a: samsungTime(r.start_time, r.time_offset), b: samsungTime(r.end_time, r.time_offset), k: STAGES[r.stage] })).filter((s) => s.k && s.b > s.a).sort((x, y) => x.a - y.a);
+      let i = 0;
+      base.sleep.forEach((x) => {
+        const sum = { eveil: 0, leger: 0, profond: 0, rem: 0 }; let any = false;
+        while (i < st.length && st[i].b <= x.debut) i++;
+        for (let k = i; k < st.length && st[k].a < x.fin; k++) { const d = Math.min(st[k].b, x.fin) - Math.max(st[k].a, x.debut); if (d > 0) { sum[st[k].k] += d / 60000; any = true; } }
+        if (any) { Object.keys(sum).forEach((k) => (x[k] = Math.round(sum[k]))); touched.add(x); }
+      });
+    }
+    if (files.vitality) {
+      files.vitality.forEach((r) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(r.day_time || ''), x = m && byDay.get(Date.UTC(+m[1], m[2] - 1, +m[3]));
+        if (!x) return;
+        const v = (k) => { const q = n(r[k]); return q === null || q <= 0 ? null : Math.round(q); };
+        x.energie = v('total_score'); x.fcNuit = v('shr_value'); x.vfc = v('shrv_value'); touched.add(x);
+      });
+    }
+    return { added, updated: touched.size, kinds: Object.keys(files), ignored };
+  };
+
   /* ---------- Sauvegarde : classeur Excel complet ---------- */
   GT.exportWorkbook = async function (base) {
     const C = (label, width, type) => ({ label, width, type });
@@ -163,8 +244,8 @@
         rows: (base.mesures || []).map((m) => [m.t, m.taille, m.epaules, m.poitrine, m.brasD, m.brasG, m.cuisse, m.notes]) },
       { name: 'Événements', columns: [C('Début', 12, 'date'), C('Fin', 12, 'date'), C('Titre', 26), C('Note', 90)],
         rows: (base.events || []).map((e) => [e.debut, e.fin, e.titre, e.note]) },
-      { name: 'Sommeil', columns: [C('Date (réveil)', 12, 'date'), C('Coucher', 16, 'datetime'), C('Lever', 16, 'datetime'), C('Durée (min)', 9), C('Score', 8), C('Sommeil profond (min)', 11), C('Notes', 40)],
-        rows: (base.sleep || []).map((x) => [Math.floor(x.fin / DAY) * DAY, x.debut, x.fin, Math.round((x.fin - x.debut) / 60000), x.score, x.profond, x.notes]) },
+      { name: 'Sommeil', columns: [C('Date (réveil)', 12, 'date'), C('Coucher', 16, 'datetime'), C('Lever', 16, 'datetime'), C('Durée (min)', 9), C('Score', 8), C('Sommeil profond (min)', 11), C('Sommeil léger (min)', 11), C('Sommeil paradoxal (min)', 11), C('Éveil (min)', 9), C("Score d'énergie", 9), C('FC sommeil (bpm)', 9), C('VFC (ms)', 8), C('Source', 10), C('Notes', 40)],
+        rows: (base.sleep || []).map((x) => [Math.floor(x.fin / DAY) * DAY, x.debut, x.fin, x.duree || Math.round((x.fin - x.debut) / 60000), x.score, x.profond, x.leger, x.rem, x.eveil, x.energie, x.fcNuit, x.vfc, x.source || 'saisie', x.notes]) },
     ];
     return GT.writeXlsx(sheets);
   };
@@ -176,6 +257,7 @@
     const head = new Uint8Array(buf.slice(0, 8));
     if (head[0] === 0x50 && head[1] === 0x4b) return { kind: 'xlsx', data: await GT.readXlsx(buf) };
     if (head[0] === 0xd0 && head[1] === 0xcf) return { kind: 'xls', data: GT.readXls(buf) };
+    if (/^\ufeff?com\.samsung\./.test(new TextDecoder('utf-8', { ignoreBOM: true }).decode(buf.slice(0, 60)))) return { kind: 'samsung', data: new TextDecoder().decode(buf) };
     if (name.endsWith('.csv') || /start_time/.test(new TextDecoder().decode(buf.slice(0, 400)))) return { kind: 'csv', data: new TextDecoder().decode(buf) };
     throw new Error('Format non reconnu. Choisis un export Hevy (.csv), un export de balance (.xls) ou un fichier GOATrack (.xlsx).');
   };
