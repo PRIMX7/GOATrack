@@ -12,7 +12,7 @@
   const MAIN_GROUPS = ['Pectoraux', 'Dos', 'Jambes', 'Épaules', 'Biceps', 'Triceps'];
 
   const state = {
-    model: null, meta: null, tab: 'accueil',
+    model: null, base: null, meta: null, tab: 'accueil',
     poidsRange: 'tout', seancesRange: '1a', seancesCat: '', exo: null, recGroup: '', sessionsShown: 30, showWeight: false, retroYear: null,
   };
 
@@ -357,6 +357,24 @@
     tile(tiles, { label: 'Volume', value: kgOrT(s.volume) });
     if (s.distance) tile(tiles, { label: 'Distance', value: fmt(s.distance, 2), unit: 'km' });
     if (s.fc) tile(tiles, { label: 'Fréquence cardiaque', value: fmt(s.fc), unit: 'bpm', note: 'moyenne de la séance' });
+    // Saisie de ce que Hevy n'exporte pas : fréquence cardiaque moyenne et ressenti
+    const raw = state.base && state.base.sessions.find((x) => x.id === s.id);
+    if (raw) {
+      const f = h('form', 'qform inline', null, box);
+      const lf = h('label', 'qfield', null, f); h('span', null, 'FC moyenne (bpm)', lf);
+      const fi = h('input', null, null, lf); fi.type = 'number'; fi.inputMode = 'numeric'; fi.min = 40; fi.max = 220; fi.value = raw.fc ?? '';
+      const lr = h('label', 'qfield', null, f); h('span', null, 'Ressenti (1-5)', lr);
+      const ri = h('select', null, null, lr);
+      [['', '–'], ['1', '1 · nul'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5 · GOAT']].forEach(([v, l]) => { const o = h('option', null, l, ri); o.value = v; if (String(raw.ressenti ?? '') === v) o.selected = true; });
+      const sb = h('button', 'ghost', 'Enregistrer', f); sb.type = 'submit';
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        raw.fc = fi.value === '' ? null : +fi.value;
+        raw.ressenti = ri.value === '' ? null : +ri.value;
+        await commit();
+        openSession(s.id);
+      };
+    }
     const prs = state.model.prs.filter((p) => p.sid === s.id);
     if (prs.length) {
       const p = h('div', 'pr-strip', null, box);
@@ -384,7 +402,7 @@
       // Ne garder que les colonnes remplies pour cet exercice
       GT.table(block, cols.filter((c, i) => i < 2 || sets.some((x) => c.get(x) !== '')), sets);
     });
-    dlg.showModal();
+    if (!dlg.open) dlg.showModal();
   }
 
   function sessionList(parent, sessions) {
@@ -404,6 +422,7 @@
   /* ---------- Vue : Accueil ---------- */
   function viewAccueil(root) {
     const m = state.model, g = m.goat, w = m.weights, now = GT.nowNaive(), col = C();
+    backupBanner(root);
     const top = h('div', 'grid hero-grid', null, root);
 
     const pc = card(top, { title: 'Poids actuel', cls: 'hero-card' });
@@ -1120,68 +1139,298 @@
     eventsCard(root, m.events.filter((e) => yearOf(e.debut) === y || yearOf(e.fin) === y), `Ce qui a marqué ${y}`, 'tes événements de l’année');
   }
 
+  /* ---------- Données : base modifiable, sauvegarde ---------- */
+  const fileStamp = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const backupState = () => {
+    const meta = state.meta || {};
+    const pending = !meta.backupAt || (meta.changedAt && meta.changedAt > meta.backupAt);
+    const age = meta.backupAt ? Math.floor((Date.now() - meta.backupAt) / DAY) : null;
+    return { pending, age, at: meta.backupAt || null };
+  };
+  /** Enregistre la base modifiée, recalcule tout et réaffiche. */
+  async function commit() {
+    state.meta = { ...(state.meta || {}), changedAt: Date.now() };
+    state.model = GT.build(state.base);
+    const ok = await GT.save(state.base, state.meta);
+    render();
+    return ok;
+  }
+  async function makeBackup(share) {
+    const blob = await GT.exportWorkbook(state.base);
+    const name = 'GOATrack_base.xlsx';
+    const file = new File([blob], name, { type: blob.type });
+    if (share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'Sauvegarde GOATrack' });
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }
+    state.meta = { ...(state.meta || {}), backupAt: Date.now() };
+    await GT.save(state.base, state.meta);
+  }
+
+  function backupBanner(root) {
+    if (!state.base) return;
+    const b = backupState();
+    if (!b.pending) return;
+    const late = b.age === null || b.age >= 7;
+    const el = h('div', 'banner' + (late ? ' warn' : ''), null, root);
+    h('span', null, late ? '💾' : '📝', el).setAttribute('aria-hidden', 'true');
+    h('span', 'banner-text', b.at ? `Modifications non sauvegardées (dernière sauvegarde il y a ${b.age} j).` : 'Aucune sauvegarde Excel pour l’instant.', el);
+    const btn = h('button', 'primary small', 'Sauvegarder', el);
+    btn.type = 'button';
+    btn.addEventListener('click', () => go('donnees'));
+  }
+
   /* ---------- Vue : Données ---------- */
   function viewDonnees(root) {
     const m = state.model, meta = state.meta || {};
-    const ic = card(root, { title: 'Mettre à jour mes données', sub: 'Choisis ton fichier GOATrack_base.xlsx après l’avoir complété dans Excel.' });
-    importZone(ic);
-    h('p', 'tiny muted', 'Astuce : après tes exports Hevy et balance, double-clique sur outils/mettre_a_jour.bat pour compléter le fichier Excel automatiquement, puis réimporte-le ici.', ic);
-    if (m) {
-      const c = card(root, { title: 'Données chargées' });
-      const dl = h('dl', 'facts', null, c);
-      const row = (k, v) => { h('dt', null, k, dl); h('dd', null, v, dl); };
-      row('Fichier', meta.file || '–');
-      row('Importé le', meta.at ? new Date(meta.at).toLocaleString('fr-FR') : '–');
-      row('Pesées', m.weights.length ? `${fmt(m.weights.length)} (du ${GT.fmtDate(m.weights[0].t)} au ${GT.fmtDate(m.weights[m.weights.length - 1].t)})` : '0');
-      row('Séances', m.sessions.length ? `${fmt(m.sessions.length)} (du ${GT.fmtDate(m.sessions[0].start)} au ${GT.fmtDate(m.sessions[m.sessions.length - 1].start)})` : '0');
-      row('Séries', fmt(m.goat.series));
-      row('Exercices', fmt(m.exos.size));
-      row('Mensurations', m.mesures.length ? `${fmt(m.mesures.length)} (dernière le ${GT.fmtDate(m.mesures[m.mesures.length - 1].t)})` : 'aucune pour l’instant');
-      const unclassified = [...m.exos.values()].filter((e) => e.groupe === 'À classer').map((e) => e.name);
-      if (unclassified.length) row('Exercices sans groupe', unclassified.join(', ') + ' (ajoute-les dans l’onglet Exercices du fichier)');
-      const clear = h('button', 'danger', 'Effacer les données de ce navigateur', c);
-      clear.type = 'button';
-      clear.addEventListener('click', () => {
-        if (confirm('Effacer les données enregistrées dans ce navigateur ? Ton fichier Excel n’est pas touché.')) {
-          GT.clear(); state.model = null; state.meta = null; go('accueil');
-        }
+    if (!m) { viewWelcome(root); return; }
+
+    // 1. Nouveaux exports
+    const ic = card(root, { title: 'Ajouter mes nouveaux exports', sub: 'Export Hevy (.csv) et/ou export de la balance (.xls) : seul ce qui manque est ajouté.', expand: false });
+    exportsZone(ic);
+    const help = h('details', 'help', null, ic);
+    h('summary', null, 'Comment exporter depuis le téléphone ?', help);
+    const ul = h('ul', 'rules', null, help);
+    h('li', null, 'Hevy : Profil → Réglages (⚙️) → Exporter et importer des données → Exporter les entraînements. Enregistre le fichier, puis choisis-le ici.', ul);
+    h('li', null, 'Balance : dans l’app de la balance, exporte tes mesures (fichier okok-…-weight.xls), puis choisis-le ici.', ul);
+    h('li', null, 'Tu peux choisir les deux fichiers en même temps.', ul);
+
+    // 2. Sauvegarde
+    const bs = backupState();
+    const sc = card(root, { title: 'Sauvegarde Excel', sub: 'Une copie complète de tes données, à ranger dans Google Drive pour la retrouver sur PC.', expand: false });
+    const st = h('p', 'backup-status ' + (bs.pending ? (bs.age === null || bs.age >= 7 ? 'warn' : 'todo') : 'ok'), null, sc);
+    st.textContent = bs.at
+      ? `${bs.pending ? '⚠️ Des modifications ne sont pas encore sauvegardées.' : '✓ Tout est sauvegardé.'} Dernière sauvegarde : ${new Date(bs.at).toLocaleString('fr-FR')}.`
+      : '⚠️ Aucune sauvegarde pour l’instant.';
+    const row = h('div', 'btn-row', null, sc);
+    const canShare = !!(navigator.canShare && window.File && navigator.canShare({ files: [new File([''], 'x.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }));
+    const msg = h('p', 'import-msg', null, sc);
+    msg.setAttribute('role', 'status');
+    const run = async (share) => {
+      msg.className = 'import-msg'; msg.textContent = 'Préparation du fichier…';
+      try { await makeBackup(share); msg.textContent = '✓ Sauvegarde prête : GOATrack_base.xlsx'; msg.classList.add('ok'); setTimeout(render, 900); }
+      catch (err) { if (err && err.name === 'AbortError') { msg.textContent = 'Partage annulé.'; return; } msg.textContent = '✗ ' + (err.message || 'Échec de la sauvegarde.'); msg.classList.add('err'); }
+    };
+    if (canShare) { const b1 = h('button', 'primary', 'Envoyer vers Drive…', row); b1.type = 'button'; b1.addEventListener('click', () => run(true)); }
+    const b2 = h('button', canShare ? 'ghost' : 'primary', 'Télécharger le fichier', row); b2.type = 'button'; b2.addEventListener('click', () => run(false));
+    h('p', 'tiny muted', canShare
+      ? '« Envoyer vers Drive » ouvre le menu de partage : choisis Drive. Le fichier s’appelle toujours GOATrack_base.xlsx ; dans Drive, supprime l’ancien pour ne garder que le dernier.'
+      : 'Le fichier s’appelle toujours GOATrack_base.xlsx. Le téléphone peut ajouter « (1) » s’il existe déjà : garde le plus récent.', sc);
+
+    // 3. Exercices à classer
+    const todo = Object.keys(state.base.groups).filter((e) => state.base.groups[e] === 'À classer').sort();
+    if (todo.length) {
+      const tc = card(root, { title: `Exercices à classer (${todo.length})`, sub: 'Choisis le groupe musculaire des nouveaux exercices.', expand: false });
+      todo.forEach((e) => {
+        const r = h('div', 'classify', null, tc);
+        h('span', null, e, r);
+        const sel = h('select', 'select', null, r);
+        sel.setAttribute('aria-label', `Groupe musculaire de ${e}`);
+        [['À classer', 'Choisir…'], ...GT.GROUPS.map((g) => [g, g])].forEach(([v, l]) => { const o = h('option', null, l, sel); o.value = v; });
+        sel.addEventListener('change', () => { if (sel.value !== 'À classer') { state.base.groups[e] = sel.value; commit(); } });
       });
     }
-    if (m && m.phases.length) {
-      const oc = card(root, { title: 'Tes objectifs', sub: 'à modifier dans l’onglet Objectifs du fichier Excel' });
-      GT.table(oc, [
-        { label: 'Phase', get: (p) => p.phase + (p === m.phase ? ' (en cours)' : '') }, { label: 'Début', get: (p) => GT.fmtDate(p.debut) }, { label: 'Fin', get: (p) => (p.fin ? GT.fmtDate(p.fin) : '') },
-        { label: 'Départ', num: true, get: (p) => (p.depart !== null ? fmt(p.depart, 1) + ' kg' : '') }, { label: 'Objectif', num: true, get: (p) => (p.cible !== null ? fmt(p.cible, 1) + ' kg' : '') },
-        { label: 'Rythme', num: true, get: (p) => (p.rythme !== null ? GT.fmtSigned(p.rythme, 2) + ' kg/sem.' : '') }, { label: 'Séances/sem.', num: true, get: (p) => p.seances ?? '' }, { label: 'Notes', get: 'notes' },
-      ], m.phases);
-    }
-    const pc = card(root, { title: 'Confidentialité' });
-    h('p', null, 'Le fichier est lu directement dans ton navigateur. Rien n’est envoyé sur internet : les données restent sur cet appareil (stockage local du navigateur) jusqu’à ce que tu les effaces.', pc);
-    h('p', 'muted', 'Sur un autre appareil ou un autre navigateur, il faudra réimporter le fichier.', pc);
+
+    // 4. Saisie rapide
+    quickEntry(root);
+
+    // 5. Restauration et infos
+    const rc = card(root, { title: 'Restaurer depuis un fichier Excel', sub: 'Remplace toutes les données de cet appareil par celles du fichier (par exemple ta sauvegarde depuis Drive, ou le fichier modifié sur PC).', expand: false });
+    importZone(rc, true);
+    const c = card(root, { title: 'Données sur cet appareil', expand: false });
+    const dl = h('dl', 'facts', null, c);
+    const rowF = (k, v) => { h('dt', null, k, dl); h('dd', null, v, dl); };
+    rowF('Pesées', m.weights.length ? `${fmt(state.base.weights.length)} (dernière le ${GT.fmtDate(m.weights[m.weights.length - 1].t)})` : '0');
+    rowF('Séances', m.sessions.length ? `${fmt(m.sessions.length)} (dernière le ${GT.fmtDate(m.sessions[m.sessions.length - 1].start)})` : '0');
+    rowF('Séries', fmt(m.goat.series));
+    rowF('Mensurations', m.mesures.length ? `${fmt(m.mesures.length)} (dernière le ${GT.fmtDate(m.mesures[m.mesures.length - 1].t)})` : 'aucune');
+    rowF('Dernière modification', meta.changedAt ? new Date(meta.changedAt).toLocaleString('fr-FR') : '–');
+    rowF('Stockage protégé', meta.persisted ? 'oui : le navigateur ne l’effacera pas tout seul' : 'non garanti : installe l’app sur l’écran d’accueil et sauvegarde régulièrement');
+    const clear = h('button', 'danger', 'Effacer les données de cet appareil', c);
+    clear.type = 'button';
+    clear.addEventListener('click', async () => {
+      if (confirm('Effacer toutes les données de cet appareil ? Seule ta sauvegarde Excel permettra de les retrouver.')) {
+        await GT.clear(); state.model = null; state.base = null; state.meta = null; go('accueil');
+      }
+    });
+    const pc = card(root, { title: 'Confidentialité', expand: false });
+    h('p', null, 'Tes données restent sur cet appareil, dans la base du navigateur. Rien n’est envoyé sur internet : l’app en ligne ne fournit que le code. La sauvegarde Excel va uniquement là où tu l’envoies.', pc);
   }
 
-  function importZone(parent) {
+  /** Zone d'import des exports Hevy (.csv) et balance (.xls) : fusionne sans doublon. */
+  function exportsZone(parent) {
+    const zone = h('label', 'dropzone', null, parent);
+    const input = h('input', null, null, zone);
+    input.type = 'file';
+    input.multiple = true;
+    input.accept = '.csv,text/csv,.xls,application/vnd.ms-excel,text/comma-separated-values';
+    h('span', 'drop-icon', '📥', zone).setAttribute('aria-hidden', 'true');
+    h('strong', null, 'Choisir les exports', zone);
+    h('span', 'muted', 'workout_data.csv (Hevy) · okok-…-weight.xls (balance)', zone);
+    const out = h('div', 'import-result', null, parent);
+    out.setAttribute('role', 'status');
+    const handle = async (files) => {
+      if (!files || !files.length) return;
+      out.replaceChildren();
+      const lines = [];
+      let changed = false;
+      for (const f of files) {
+        try {
+          const r = await GT.readAnyFile(f);
+          if (r.kind === 'csv') {
+            const res = GT.mergeHevyCsv(state.base, r.data);
+            changed = changed || res.added.length > 0;
+            lines.push({ ok: true, text: `Hevy : ${plural(res.added.length, 'nouvelle séance', 'nouvelles séances')}`, items: res.added.map((s) => `${GT.fmtDate(s.start)} · ${s.titre} (${plural(s.sets.length, 'série', 'séries')})`) });
+            if (res.newExos.length) lines.push({ ok: true, warn: true, text: `${plural(res.newExos.length, 'nouvel exercice', 'nouveaux exercices')} à classer (plus bas)`, items: res.newExos });
+          } else if (r.kind === 'xls') {
+            const rows = Object.values(r.data.sheets)[0] || [];
+            const res = GT.mergeBalance(state.base, rows);
+            changed = changed || res.added.length > 0;
+            lines.push({ ok: true, text: `Balance : ${plural(res.added.length, 'nouvelle pesée', 'nouvelles pesées')}`, items: res.added.map((w) => `${GT.fmtDate(w.t)} ${GT.fmtDate(w.t, 'time')} · ${fmt(w.poids, 1)} kg`) });
+          } else {
+            lines.push({ ok: false, text: `${f.name} : c’est un fichier GOATrack. Pour remplacer toutes les données, utilise « Restaurer depuis un fichier Excel ».` });
+          }
+        } catch (err) {
+          lines.push({ ok: false, text: `${f.name} : ${err.message || 'fichier illisible'}` });
+        }
+      }
+      if (changed) await commit();
+      const box = document.querySelector('.import-result') || out;
+      box.replaceChildren();
+      lines.forEach((l) => {
+        const d = h('div', 'import-line ' + (l.ok ? (l.warn ? 'warn' : 'ok') : 'err'), null, box);
+        h('strong', null, (l.ok ? '✓ ' : '✗ ') + l.text, d);
+        if (l.items && l.items.length) { const u = h('ul', null, null, d); l.items.slice(0, 12).forEach((x) => h('li', null, x, u)); if (l.items.length > 12) h('li', 'muted', `… et ${l.items.length - 12} autres`, u); }
+      });
+      if (!changed && lines.every((l) => l.ok)) h('p', 'muted small', 'Rien de nouveau : tout était déjà là.', box);
+      if (changed) h('p', 'muted small', 'Pense à faire une sauvegarde Excel (juste en dessous).', box);
+    };
+    input.addEventListener('change', () => handle([...input.files]));
+    ['dragover', 'dragenter'].forEach((ev) => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach((ev) => zone.addEventListener(ev, () => zone.classList.remove('over')));
+    zone.addEventListener('drop', (e) => { e.preventDefault(); handle([...e.dataTransfer.files]); });
+  }
+
+  /* ---------- Saisie rapide : mensurations, événements, objectifs ---------- */
+  function quickEntry(root) {
+    const qc = card(root, { title: 'Saisie rapide', sub: 'Ce qui ne vient ni de Hevy ni de la balance.', expand: false });
+    const tabs = [['mesure', 'Mensurations'], ['event', 'Événement'], ['phase', 'Objectif']];
+    state.entryTab = state.entryTab || 'mesure';
+    segmented(qc, tabs, state.entryTab, (k) => { state.entryTab = k; render(); }, 'Type de saisie');
+    const form = h('form', 'qform', null, qc);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const field = (label, name, type = 'number', attrs = {}) => {
+      const l = h('label', 'qfield', null, form);
+      h('span', null, label, l);
+      const i = h(type === 'textarea' ? 'textarea' : type === 'select' ? 'select' : 'input', null, null, l);
+      if (type !== 'textarea' && type !== 'select') i.type = type;
+      i.name = name;
+      if (type === 'number') { i.step = attrs.step || '0.1'; i.inputMode = 'decimal'; }
+      Object.entries(attrs).forEach(([k, v]) => { if (k === 'options') v.forEach((o) => { const op = h('option', null, o, i); op.value = o; }); else if (k !== 'step') i[k] = v; });
+      return i;
+    };
+    const dateMs = (s) => { const [y, mo, d] = s.split('-').map(Number); return Date.UTC(y, mo - 1, d); };
+    const num = (v) => (v === '' || v === null || v === undefined ? null : +String(v).replace(',', '.'));
+    const listBox = h('div', 'qlist', null, qc);
+    const delBtn = (parent, onDel) => { const b = h('button', 'ghost small', 'Supprimer', parent); b.type = 'button'; b.addEventListener('click', () => { if (confirm('Supprimer cette ligne ?')) { onDel(); commit(); } }); };
+
+    if (state.entryTab === 'mesure') {
+      field('Date', 'date', 'date', { value: todayStr, required: true });
+      [['Tour de taille (cm)', 'taille'], ['Épaules (cm)', 'epaules'], ['Poitrine (cm)', 'poitrine'], ['Bras droit (cm)', 'brasD'], ['Bras gauche (cm)', 'brasG'], ['Cuisse (cm)', 'cuisse']].forEach(([l, k]) => field(l, k));
+      field('Notes', 'notes', 'text');
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const f = new FormData(form), t = dateMs(f.get('date'));
+        const keys = ['taille', 'epaules', 'poitrine', 'brasD', 'brasG', 'cuisse'];
+        const vals = Object.fromEntries(keys.map((k) => [k, num(f.get(k))]));
+        if (keys.every((k) => vals[k] === null)) { alert('Renseigne au moins une mesure.'); return; }
+        const ex = state.base.mesures.find((x) => x.t === t);
+        if (ex) keys.forEach((k) => { if (vals[k] !== null) ex[k] = vals[k]; });
+        else state.base.mesures.push({ t, notes: f.get('notes') || '', ...vals });
+        if (ex && f.get('notes')) ex.notes = f.get('notes');
+        state.base.mesures.sort((a, b) => a.t - b.t);
+        commit();
+      };
+      [...state.base.mesures].reverse().slice(0, 6).forEach((x) => {
+        const r = h('div', 'qrow', null, listBox);
+        h('span', null, `${GT.fmtDate(x.t)} · ${[['taille', 'taille'], ['epaules', 'épaules'], ['poitrine', 'poitrine'], ['brasD', 'bras D'], ['brasG', 'bras G'], ['cuisse', 'cuisse']].filter(([k]) => x[k] !== null && x[k] !== undefined).map(([k, l]) => `${l} ${fmt(x[k], 1)}`).join(' · ')}`, r);
+        delBtn(r, () => { state.base.mesures = state.base.mesures.filter((y) => y !== x); });
+      });
+    } else if (state.entryTab === 'event') {
+      field('Début', 'debut', 'date', { value: todayStr, required: true });
+      field('Fin', 'fin', 'date', { value: todayStr });
+      field('Titre', 'titre', 'text', { required: true, placeholder: 'Ex. : vacances, malade, cure d’ashwagandha…' });
+      field('Note', 'note', 'textarea');
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const f = new FormData(form), d0 = dateMs(f.get('debut')), d1 = f.get('fin') ? dateMs(f.get('fin')) : d0;
+        state.base.events.push({ debut: d0, fin: Math.max(d0, d1), titre: f.get('titre').trim(), note: (f.get('note') || '').trim() });
+        state.base.events.sort((a, b) => a.debut - b.debut);
+        commit();
+      };
+      [...state.base.events].reverse().slice(0, 6).forEach((x) => {
+        const r = h('div', 'qrow', null, listBox);
+        h('span', null, `${GT.fmtDate(x.debut)}${x.fin > x.debut ? ' → ' + GT.fmtDate(x.fin) : ''} · ${x.titre}`, r);
+        delBtn(r, () => { state.base.events = state.base.events.filter((y) => y !== x); });
+      });
+    } else {
+      field('Phase', 'phase', 'select', { options: ['Prise de masse', 'Sèche', 'Entretien'] });
+      field('Début', 'debut', 'date', { value: todayStr, required: true });
+      field('Fin', 'fin', 'date', { required: true });
+      field('Poids cible (kg)', 'cible');
+      field('Séances par semaine', 'seances', 'number', { step: '1', min: 1, max: 14 });
+      field('Notes', 'notes', 'text');
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const f = new FormData(form);
+        state.base.phases.push({ phase: f.get('phase'), debut: dateMs(f.get('debut')), fin: dateMs(f.get('fin')), cible: num(f.get('cible')), seances: num(f.get('seances')), notes: (f.get('notes') || '').trim() });
+        state.base.phases.sort((a, b) => a.debut - b.debut);
+        commit();
+      };
+      [...state.base.phases].reverse().forEach((x) => {
+        const r = h('div', 'qrow', null, listBox);
+        h('span', null, `${x.phase} · ${GT.fmtDate(x.debut)} → ${x.fin ? GT.fmtDate(x.fin) : '…'} · ${x.cible !== null ? fmt(x.cible, 1) + ' kg' : 'sans cible'}${x.seances ? ' · ' + x.seances + ' séances/sem.' : ''}`, r);
+        delBtn(r, () => { state.base.phases = state.base.phases.filter((y) => y !== x); });
+      });
+    }
+    const sb = h('button', 'primary', 'Enregistrer', form);
+    sb.type = 'submit';
+    form.appendChild(sb);
+    if (listBox.childElementCount) qc.insertBefore(h('p', 'tiny muted', 'Dernières saisies', null), listBox);
+  }
+
+  /** Restauration complète depuis un classeur GOATrack (.xlsx). */
+  function importZone(parent, confirmReplace) {
     const zone = h('label', 'dropzone', null, parent);
     const input = h('input', null, null, zone);
     input.type = 'file';
     input.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     h('span', 'drop-icon', '📂', zone).setAttribute('aria-hidden', 'true');
     h('strong', null, 'Choisir le fichier Excel', zone);
-    h('span', 'muted', 'ou le glisser-déposer ici', zone);
+    h('span', 'muted', 'GOATrack_base.xlsx', zone);
     const msg = h('p', 'import-msg', null, parent);
     msg.setAttribute('role', 'status');
     const handle = async (file) => {
       if (!file) return;
+      if (confirmReplace && state.base && !confirm('Remplacer toutes les données de cet appareil par celles de ce fichier ?')) { input.value = ''; return; }
       msg.className = 'import-msg';
       msg.textContent = 'Lecture du fichier…';
       try {
         const wb = await GT.readXlsx(await file.arrayBuffer());
         const base = GT.extract(wb);
-        const meta = { file: file.name, at: Date.now() };
+        state.base = base;
         state.model = GT.build(base);
-        state.meta = meta;
-        const saved = GT.save(base, meta);
-        msg.textContent = `✓ ${plural(base.weights.length, 'pesée', 'pesées')} et ${plural(base.sessions.length, 'séance', 'séances')} chargées.` + (saved ? '' : ' (Attention : impossible de les garder dans ce navigateur, il faudra réimporter la prochaine fois.)');
+        const now = Date.now();
+        state.meta = { ...(state.meta || {}), file: file.name, at: now, changedAt: now, backupAt: now };
+        const saved = await GT.save(base, state.meta);
+        state.meta.persisted = await GT.persist();
+        await GT.save(base, state.meta);
+        msg.textContent = `✓ ${plural(base.weights.length, 'pesée', 'pesées')} et ${plural(base.sessions.length, 'séance', 'séances')} chargées.` + (saved ? '' : ' (Attention : impossible de les garder sur cet appareil.)');
         msg.classList.add('ok');
         setTimeout(() => go('accueil'), 600);
       } catch (err) {
@@ -1199,9 +1448,9 @@
     const w = h('section', 'welcome', null, root);
     h('p', 'eyebrow', 'Bienvenue sur GOATrack', w);
     h('h1', null, 'Deviens le GOAT. Chiffres à l’appui.', w);
-    h('p', 'lead', 'Charge ton fichier GOATrack_base.xlsx : poids, composition corporelle, séances, records et niveau GOAT, tout est calculé ici, dans ton navigateur.', w);
-    importZone(w);
-    h('p', 'tiny muted', 'Rien n’est envoyé sur internet.', w);
+    h('p', 'lead', 'Pour commencer, charge ton fichier GOATrack_base.xlsx (ta sauvegarde). Ensuite, tu ajouteras tes nouveaux exports Hevy et balance directement ici.', w);
+    importZone(w, false);
+    h('p', 'tiny muted', 'Rien n’est envoyé sur internet : tout reste sur cet appareil.', w);
   }
 
   /* ---------- Navigation ---------- */
@@ -1233,6 +1482,8 @@
         b.addEventListener('click', () => go(k));
       });
     }
+    const cur = nav.querySelector('.tab.on');
+    if (cur && nav.scrollWidth > nav.clientWidth) cur.scrollIntoView({ block: 'nearest', inline: 'center' });
     const title = TABS.find((t) => t[0] === state.tab);
     document.title = `${title ? title[1] + ' · ' : ''}GOATrack`;
     queue = [];
@@ -1263,11 +1514,16 @@
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { label(); render(); });
   }
 
-  function init() {
+  async function init() {
     initTheme();
-    const saved = GT.load();
+    const saved = await GT.load();
     if (saved && saved.base) {
-      try { state.model = GT.build(saved.base); state.meta = saved.meta; } catch (e) { state.model = null; }
+      try {
+        const b = saved.base;
+        b.phases = b.phases || []; b.mesures = b.mesures || []; b.events = b.events || []; b.groups = b.groups || {};
+        state.base = b; state.model = GT.build(b); state.meta = saved.meta || {};
+        if (!state.meta.persisted) { state.meta.persisted = await GT.persist(); if (state.meta.persisted) GT.save(state.base, state.meta); }
+      } catch (e) { state.model = null; state.base = null; }
     }
     const hash = location.hash.slice(1);
     if (VIEWS[hash]) state.tab = hash;
@@ -1278,6 +1534,7 @@
       rt = setTimeout(() => { if (Math.abs(window.innerWidth - lastW) > 30) { lastW = window.innerWidth; render(); } }, 200);
     });
     window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (VIEWS[k] && k !== state.tab) go(k); });
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
     render();
   }
 

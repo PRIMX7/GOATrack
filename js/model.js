@@ -70,7 +70,7 @@
         const exercice = str(o['Exercice']);
         if (!groups[exercice]) groups[exercice] = str(o['Groupe musculaire']) || 'À classer';
         return {
-          sid: num(o['ID séance']), exercice, n: num(o['N° série']), type: str(o['Type de série']) || 'normale',
+          sid: num(o['ID séance']), exercice, orig: str(o["Exercice (nom d'origine)"]) || exercice, n: num(o['N° série']), type: str(o['Type de série']) || 'normale',
           charge: num(o['Charge (kg)']), reps: num(o['Reps']), distance: num(o['Distance (km)']),
           duree: num(o['Durée (s)']), rpe: num(o['RPE (1-10)']), note: str(o['Note exercice']),
         };
@@ -316,10 +316,29 @@
   }
 
   /* ---------- Stockage local ---------- */
-  const KEY = 'goatrack:data:v1';
-  GT.save = (base, meta) => {
-    try { localStorage.setItem(KEY, JSON.stringify({ base, meta })); return true; } catch (e) { return false; }
+  /* Les données vivent dans la base du navigateur (IndexedDB) ; l'ancien stockage (localStorage) sert de secours. */
+  const KEY = 'goatrack:data:v1', DB = 'goatrack', STORE = 'kv';
+  const idb = () => new Promise((res, rej) => {
+    if (!('indexedDB' in window)) return rej(new Error('IndexedDB indisponible'));
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  const idbDo = async (mode, fn) => {
+    const db = await idb();
+    return new Promise((res, rej) => { const q = fn(db.transaction(STORE, mode).objectStore(STORE)); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
   };
-  GT.load = () => { try { const t = localStorage.getItem(KEY); return t ? JSON.parse(t) : null; } catch (e) { return null; } };
-  GT.clear = () => localStorage.removeItem(KEY);
+  GT.save = async (base, meta) => {
+    try { await idbDo('readwrite', (s) => s.put({ base, meta }, KEY)); localStorage.removeItem(KEY); return true; } catch (e) {
+      try { localStorage.setItem(KEY, JSON.stringify({ base, meta })); return true; } catch (e2) { return false; }
+    }
+  };
+  GT.load = async () => {
+    try { const v = await idbDo('readonly', (s) => s.get(KEY)); if (v) return v; } catch (e) { /* secours ci-dessous */ }
+    try { const t = localStorage.getItem(KEY); return t ? JSON.parse(t) : null; } catch (e) { return null; }
+  };
+  GT.clear = async () => { try { await idbDo('readwrite', (s) => s.delete(KEY)); } catch (e) { /* rien */ } localStorage.removeItem(KEY); };
+  /** Demande au navigateur de ne jamais effacer ces données tout seul (accordé surtout aux apps installées). */
+  GT.persist = async () => { try { return navigator.storage && navigator.storage.persist ? await navigator.storage.persist() : false; } catch (e) { return false; } };
 })();

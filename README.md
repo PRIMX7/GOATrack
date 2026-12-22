@@ -10,7 +10,27 @@ Suivi du poids, de la composition corporelle et des séances de sport, avec un s
 
 Le fichier est lu dans le navigateur : rien n'est envoyé sur internet.
 
-## Mettre à jour les données chaque semaine
+## Sur téléphone (recommandé)
+
+GOATrack s'installe comme une app : ouvre son adresse dans Chrome, menu ⋮ → **Installer l'application** (ou « Ajouter à l'écran d'accueil »). Elle fonctionne ensuite hors connexion.
+
+- **Première fois** : onglet Données → « Restaurer depuis un fichier Excel » → choisis ta sauvegarde `GOATrack_base.xlsx` (par exemple depuis Google Drive).
+- **Chaque semaine** : exporte depuis Hevy (Profil → Réglages → Exporter et importer des données → Exporter les entraînements) et depuis l'app de la balance, puis onglet Données → « Choisir les exports ». Seules les séances et pesées absentes sont ajoutées.
+- **Saisie rapide** (onglet Données) : mensurations, événements, objectifs. Fréquence cardiaque et ressenti : dans la fiche de chaque séance.
+- **Sauvegarde** : onglet Données → « Envoyer vers Drive » (ou « Télécharger le fichier »). Un rappel s'affiche sur l'accueil quand des modifications ne sont pas sauvegardées.
+
+Les données restent dans le navigateur du téléphone (IndexedDB). Elles disparaissent si tu effaces les données du navigateur ou changes de téléphone : la sauvegarde Excel sert à les retrouver, sur téléphone comme sur PC.
+
+### Mettre l'app en ligne (GitHub Pages)
+
+1. Sur GitHub : Settings → Pages → *Deploy from a branch* → choisis la branche du projet et le dossier `/ (root)` → Save.
+2. L'adresse s'affiche au bout d'une minute ou deux : ouvre-la sur le téléphone et installe l'app.
+
+Seul le code est publié : le dossier `data/` et les fichiers Excel/CSV ne sont jamais envoyés sur GitHub.
+
+## Sur PC (méthode d'origine)
+
+Toujours possible, avec le script :
 
 1. **Hevy** : Profil → Réglages → Exporter et importer des données → Exporter les entraînements. Le fichier `workout_data.csv` arrive dans Téléchargements.
 2. **Balance** (facultatif) : exporte tes mesures depuis l'app de la balance (fichier `okok-…-weight.xls`) et mets-le aussi dans Téléchargements.
@@ -46,6 +66,10 @@ Le dossier `data/` et les fichiers Excel ou CSV sont exclus de Git (voir `.gitig
 - `index.html` : la page
 - `css/style.css` : le style (thèmes clair et sombre)
 - `js/xlsx-reader.js` : lecture du fichier Excel, sans dépendance
+- `js/xls-reader.js` : lecture de l'export de la balance (ancien format .xls)
+- `js/xlsx-writer.js` : création de la sauvegarde Excel
+- `js/sync.js` : imports Hevy et balance, sauvegarde
+- `manifest.webmanifest`, `sw.js`, `icons/` : installation sur téléphone et fonctionnement hors ligne
 - `js/model.js` : calculs, records, niveaux et badges
 - `js/charts.js` : graphiques SVG
 - `js/app.js` : onglets et vues
