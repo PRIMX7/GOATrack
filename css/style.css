@@ -487,3 +487,10 @@ body[data-tab="accueil"] .topbar { background: var(--sky); }
 .chart .clock-arc, .chart .clock-avg { stroke: var(--sign-bar); } .chart .clock-avg-dot { fill: var(--sign-bar); } .cal-cell.ev { stroke: var(--sign-bar); stroke-width: 2; } .cal-swatch.ev-key { border-color: var(--sign-bar); }
 .badge { border: 0; } .badge.done { border: 0; border-top: 6px solid var(--sign); } .ladder-xp { white-space: nowrap; }
 @media (max-width: 600px) { .badges { grid-template-columns: 1fr 1fr; } }
+
+/* Texte Hevy à coller */
+.paste { margin-top: 22px; } .paste > label { font-size: 17px; font-weight: 800; } .paste > p { margin: 4px 0 10px; }
+.paste textarea { width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--surface-2); border: 2px solid var(--axis); border-radius: 8px; padding: 12px; min-height: 112px; max-height: 40vh; resize: vertical; }
+.paste-item { display: grid; gap: 2px; padding: 12px 0; } .paste-item + .paste-item { border-top: 2px solid var(--page); } .paste-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.paste .btn-row { margin-top: 12px; } .paste button[hidden] { display: none; }
+.steps { font-size: 17px; line-height: 1.5; padding-left: 24px; } .steps li + li { margin-top: 8px; }

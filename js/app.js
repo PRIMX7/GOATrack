@@ -258,7 +258,7 @@
   function todos(m) {
     const now = GT.nowNaive(), today = GT.dayStart(now), wk = GT.weekStart(now), out = [];
     const done = m.sessions.filter((s) => s.start >= wk).length;
-    if (m.goalSessions && done < m.goalSessions) out.push({ t: 'Séances de la semaine', d: done ? 'Importe Hevy après chaque séance' : 'Déjà commencé ? Importe ton export Hevy', pips: [done, m.goalSessions], a: 'Importer', f: () => go('donnees') });
+    if (m.goalSessions && done < m.goalSessions) out.push({ t: 'Séances de la semaine', d: done ? 'Colle le texte Hevy après chaque séance' : 'Déjà commencé ? Colle le texte Hevy', pips: [done, m.goalSessions], a: 'Ajouter', f: () => { go('donnees'); const el = document.getElementById('hevy-text'); if (el) el.closest('form').scrollIntoView({ block: 'center' }); } });
     const we = m.weights.filter((x) => x.t >= wk).length;
     if (we < 3) out.push({ t: 'Pesées de la semaine', d: 'Le matin à jeun, pour mesurer ton rythme', pips: [we, 3], a: 'Importer', f: () => go('donnees') });
     const tt = lastMeasure(m, 'taille'), td = tt ? Math.round((today - GT.dayStart(tt.t)) / DAY) : null;
@@ -499,6 +499,9 @@
     [['exercices', 'Exercices', 'Progression et records par exercice'], ['goat', 'Niveau GOAT', 'XP, niveaux et badges'], ['retro', 'Rétro', 'Ton année en chiffres'], ['donnees', 'Données', 'Importer, saisir et sauvegarder']].forEach(([k, a, d]) => {
       const b = h('button', null, null, h('li', null, null, list)); b.type = 'button'; h('b', null, a, b); h('span', null, d, b); b.addEventListener('click', () => go(k));
     });
+    if (!installed()) {
+      const b = h('button', null, null, h('li', null, null, list)); b.type = 'button'; h('b', null, 'Installer l’app', b); h('span', null, 'GOATrack sur ton téléphone, en plein écran et hors connexion', b); b.addEventListener('click', installApp);
+    }
     const dark = getComputedStyle(document.documentElement).colorScheme.includes('dark');
     const b = h('button', null, null, h('li', null, null, list)); b.type = 'button'; h('b', null, dark ? 'Passer en thème clair' : 'Passer en thème sombre', b); h('span', null, 'Suit ton téléphone tant que tu n’as pas choisi', b);
     b.addEventListener('click', () => document.getElementById('theme-btn').click());
@@ -1319,7 +1322,7 @@
     if (!m) { viewWelcome(root); return; }
 
     // 1. Nouveaux exports
-    const ic = card(root, { title: 'Ajouter mes nouveaux exports', sub: 'Hevy, balance ou sommeil Samsung Health : seul ce qui manque est ajouté.', expand: false });
+    const ic = card(root, { title: 'Ajouter mes nouveaux exports', sub: 'En fichier ou en texte : seul ce qui manque est ajouté.', expand: false });
     exportsZone(ic);
     const help = h('details', 'help', null, ic);
     h('summary', null, 'Comment exporter depuis le téléphone ?', help);
@@ -1368,7 +1371,13 @@
     // 4. Saisie rapide
     quickEntry(root);
 
-    // 5. Restauration et infos
+    // 5. Installation
+    if (!installed()) {
+      const nc = card(root, { title: 'Installer l’app', sub: 'GOATrack parmi tes applications, en plein écran et hors connexion. Tes données déjà enregistrées dans ce navigateur sont conservées.', expand: false });
+      const b = h('button', 'primary', 'Installer GOATrack', nc); b.type = 'button'; b.addEventListener('click', installApp);
+    }
+
+    // 6. Restauration et infos
     const rc = card(root, { title: 'Restaurer depuis un fichier Excel', sub: 'Remplace toutes les données de cet appareil par celles du fichier (par exemple ta sauvegarde depuis Drive, ou le fichier modifié sur PC).', expand: false });
     importZone(rc, true);
     const c = card(root, { title: 'Données sur cet appareil', expand: false });
@@ -1391,6 +1400,90 @@
     h('p', null, 'Tes données restent sur cet appareil, dans la base du navigateur. Rien n’est envoyé sur internet : l’app en ligne ne fournit que le code. La sauvegarde Excel va uniquement là où tu l’envoies.', pc);
   }
 
+  /** Enregistre si besoin, puis affiche le compte rendu de l'import. */
+  async function finish(lines, changed) {
+    if (changed) await commit();
+    const box = document.querySelector('.import-result') ;
+    box.replaceChildren();
+    lines.forEach((l) => {
+      const d = h('div', 'import-line ' + (l.ok ? (l.warn ? 'warn' : 'ok') : 'err'), null, box);
+      h('strong', null, (l.ok ? '✓ ' : '✗ ') + l.text, d);
+      if (l.items && l.items.length) { const u = h('ul', null, null, d); l.items.slice(0, 12).forEach((x) => h('li', null, x, u)); if (l.items.length > 12) h('li', 'muted', `… et ${l.items.length - 12} autres`, u); }
+    });
+    if (!changed && lines.every((l) => l.ok)) h('p', 'muted small', 'Rien de nouveau : tout était déjà là.', box);
+    if (changed) h('p', 'muted small', 'Pense à faire une sauvegarde Excel (juste en dessous).', box);
+    box.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Texte copié depuis Hevy : lecture en direct, durée et FC à compléter, puis ajout. */
+  function hevyText(parent) {
+    const f = h('form', 'paste', null, parent);
+    const lab = h('label', null, 'Ou colle le texte de tes séances Hevy', f); lab.htmlFor = 'hevy-text';
+    h('p', 'muted small', 'Dans Hevy, ouvre la séance, puis Partager → Copier le texte. Tu peux en coller plusieurs à la suite.', f);
+    const ta = h('textarea', null, null, f);
+    ta.id = 'hevy-text'; ta.rows = 4; ta.spellcheck = false; ta.placeholder = 'Dos / Biceps\nLe mardi 15 déc. 2026 à 17:38\n…';
+    const prev = h('div', 'paste-prev', null, f); prev.setAttribute('aria-live', 'polite');
+    const row = h('div', 'btn-row', null, f);
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      const b = h('button', 'ghost', 'Coller', row); b.type = 'button';
+      b.addEventListener('click', async () => {
+        try { const s = await navigator.clipboard.readText(); ta.value = ta.value.trim() ? ta.value.trimEnd() + '\n\n' + s : s; read(); }
+        catch (e) { ta.focus(); prev.replaceChildren(); h('p', 'muted small', 'Le navigateur bloque ce bouton : appuie longuement dans le cadre, puis « Coller ».', prev); }
+      });
+    }
+    const add = h('button', 'primary', 'Ajouter', row); add.type = 'submit'; add.hidden = true;
+    let fresh = [];
+    const read = () => {
+      const had = new Map(fresh.map((x) => [x.s.start, [x.dur.value, x.fc.value]]));
+      prev.replaceChildren(); fresh = []; add.hidden = true;
+      if (!ta.value.trim()) return;
+      const { sessions, unread } = GT.parseHevyText(ta.value), seen = new Set();
+      if (!sessions.length) h('p', 'bad small', 'Aucune séance reconnue. Copie le texte en entier, avec le titre et la date.', prev);
+      sessions.forEach((s) => {
+        if (seen.has(s.start)) return; seen.add(s.start);
+        const known = GT.knownSession(state.base, s.start), c = h('div', 'paste-item', null, prev);
+        h('strong', null, s.titre, c);
+        h('span', 'muted small', `${GT.fmtDate(s.start)} à ${GT.fmtDate(s.start, 'time')}, ${plural(new Set(s.sets.map((x) => x.exercice)).size, 'exercice', 'exercices')}, ${plural(s.sets.length, 'série', 'séries')}`, c);
+        if (known) { h('span', 'small good', '✓ Déjà dans l’app', c); return; }
+        const g = h('div', 'paste-fields', null, c);
+        const field = (l, min, max, v) => { const w = h('label', 'qfield', null, g); h('span', null, l, w); const i = h('input', null, null, w); i.type = 'number'; i.inputMode = 'numeric'; i.min = min; i.max = max; i.value = v || ''; return i; };
+        const old = had.get(s.start) || [];
+        fresh.push({ s, dur: field('Durée (min)', 1, 600, old[0]), fc: field('FC moyenne (bpm)', 40, 220, old[1]) });
+      });
+      if (unread.length) { const w = h('div', 'import-line warn', null, prev); h('strong', null, `${plural(unread.length, 'ligne non comprise', 'lignes non comprises')}, à vérifier dans Hevy`, w); const u = h('ul', null, null, w); unread.slice(0, 6).forEach((x) => h('li', null, x, u)); }
+      if (fresh.length) { h('p', 'muted small', 'Durée et FC sont facultatives : Hevy ne les met pas dans le texte.', prev); add.hidden = false; add.textContent = `Ajouter ${plural(fresh.length, 'séance', 'séances')}`; }
+    };
+    ta.addEventListener('input', read);
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!fresh.length) return;
+      const list = fresh.map(({ s, dur, fc }) => ({ ...s, end: dur.value ? s.start + dur.value * 60000 : null, fc: fc.value ? +fc.value : null }));
+      const res = GT.mergeHevySessions(state.base, list);
+      const lines = [{ ok: true, text: `Hevy : ${plural(res.added.length, 'nouvelle séance', 'nouvelles séances')}`, items: res.added.map((s) => `${GT.fmtDate(s.start)} · ${s.titre} (${plural(s.sets.length, 'série', 'séries')})`) }];
+      if (res.newExos.length) lines.push({ ok: true, warn: true, text: `${plural(res.newExos.length, 'nouvel exercice', 'nouveaux exercices')} à classer (plus bas)`, items: res.newExos });
+      await finish(lines, res.added.length > 0);
+    });
+  }
+
+  /* ---------- Installation sur le téléphone ---------- */
+  let installEvt = null;
+  const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+  window.addEventListener('appinstalled', () => { installEvt = null; if (state.tab === 'plus' || state.tab === 'donnees') render(); });
+  async function installApp() {
+    if (installEvt) { const e = installEvt; installEvt = null; e.prompt(); await e.userChoice; return; }
+    // Le navigateur ne propose pas l'installation directe : on montre le chemin
+    const dlg = document.getElementById('expand-dialog'), box = dlg.querySelector('.dialog-body');
+    box.replaceChildren();
+    h('h2', null, 'Installer GOATrack', box);
+    const ios = /iPhone|iPad/.test(navigator.userAgent), sam = /SamsungBrowser/.test(navigator.userAgent), ol = h('ol', 'steps', null, box);
+    (ios ? ['Ouvre cette page dans Safari.', 'Appuie sur le bouton Partager.', 'Choisis « Sur l’écran d’accueil », puis Ajouter.']
+      : sam ? ['Appuie sur le menu ☰ en bas.', 'Choisis « Ajouter la page à », puis « Écran d’accueil ».']
+        : ['Appuie sur le menu ⋮ du navigateur.', 'Choisis « Installer l’application » ou « Ajouter à l’écran d’accueil ».', 'Confirme : l’icône apparaît avec tes autres applications.']).forEach((x) => h('li', null, x, ol));
+    h('p', 'muted small', 'Si ce choix n’apparaît pas, l’app est peut-être déjà installée : cherche GOATrack parmi tes applications.', box);
+    dlg.showModal();
+  }
+
   /** Zone d'import des exports Hevy (.csv) et balance (.xls) : fusionne sans doublon. */
   function exportsZone(parent) {
     const zone = h('label', 'dropzone', null, parent);
@@ -1401,6 +1494,7 @@
     h('span', 'drop-icon', '📥', zone).setAttribute('aria-hidden', 'true');
     h('strong', null, 'Choisir les exports', zone);
     h('span', 'muted', 'Hevy (.csv) · balance (.xls) · sommeil Samsung Health (.csv)', zone);
+    hevyText(parent);
     const out = h('div', 'import-result', null, parent);
     out.setAttribute('role', 'status');
     const handle = async (files) => {
@@ -1415,7 +1509,8 @@
           if (r.kind === 'samsung') { samsung.push(r.data); continue; }
           if (r.kind === 'csv') {
             const res = GT.mergeHevyCsv(state.base, r.data);
-            changed = changed || res.added.length > 0;
+            changed = changed || res.added.length > 0 || res.completed > 0;
+            if (res.completed) lines.push({ ok: true, text: `Durée ajoutée à ${plural(res.completed, 'séance', 'séances')}` });
             lines.push({ ok: true, text: `Hevy : ${plural(res.added.length, 'nouvelle séance', 'nouvelles séances')}`, items: res.added.map((s) => `${GT.fmtDate(s.start)} · ${s.titre} (${plural(s.sets.length, 'série', 'séries')})`) });
             if (res.newExos.length) lines.push({ ok: true, warn: true, text: `${plural(res.newExos.length, 'nouvel exercice', 'nouveaux exercices')} à classer (plus bas)`, items: res.newExos });
           } else if (r.kind === 'xls') {
@@ -1439,16 +1534,7 @@
           if (res.ignored.length) lines.push({ ok: true, warn: true, text: 'Fichiers Samsung non utilisés', items: res.ignored });
         } catch (err) { lines.push({ ok: false, text: `Samsung Health : ${err.message || 'fichier illisible'}` }); }
       }
-      if (changed) await commit();
-      const box = document.querySelector('.import-result') || out;
-      box.replaceChildren();
-      lines.forEach((l) => {
-        const d = h('div', 'import-line ' + (l.ok ? (l.warn ? 'warn' : 'ok') : 'err'), null, box);
-        h('strong', null, (l.ok ? '✓ ' : '✗ ') + l.text, d);
-        if (l.items && l.items.length) { const u = h('ul', null, null, d); l.items.slice(0, 12).forEach((x) => h('li', null, x, u)); if (l.items.length > 12) h('li', 'muted', `… et ${l.items.length - 12} autres`, u); }
-      });
-      if (!changed && lines.every((l) => l.ok)) h('p', 'muted small', 'Rien de nouveau : tout était déjà là.', box);
-      if (changed) h('p', 'muted small', 'Pense à faire une sauvegarde Excel (juste en dessous).', box);
+      await finish(lines, changed);
     };
     input.addEventListener('change', () => handle([...input.files]));
     ['dragover', 'dragenter'].forEach((ev) => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add('over'); }));
@@ -1638,6 +1724,7 @@
     h('h1', null, 'Deviens le GOAT. Chiffres à l’appui.', w);
     h('p', 'lead', 'Pour commencer, charge ton fichier GOATrack_base.xlsx (ta sauvegarde). Ensuite, tu ajouteras tes nouveaux exports Hevy et balance directement ici.', w);
     importZone(w, false);
+    if (!installed()) { const b = h('button', 'ghost', 'Installer l’app sur ce téléphone', w); b.type = 'button'; b.addEventListener('click', installApp); }
     h('p', 'tiny muted', 'Rien n’est envoyé sur internet : tout reste sur cet appareil.', w);
   }
 

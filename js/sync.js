@@ -74,13 +74,26 @@
         charge: n(r.weight_kg), reps: n(r.reps), distance: n(r.distance_km), duree: n(r.duration_seconds), rpe: n(r.rpe), note: (r.exercise_notes || '').trim(),
       });
     });
-    const known = new Set(base.sessions.map((s) => Math.floor(s.start / 60000)));
-    let nextId = Math.max(0, ...base.sessions.map((s) => s.id)) + 1;
+    return addSessions(base, [...byStart.values()]);
+  };
+
+  const minuteOf = (t) => Math.floor(t / 60000);
+
+  /** Ajoute les séances absentes (même minute de début = même séance). Une séance déjà là mais sans
+      durée (ajoutée par texte) est complétée si la nouvelle source la donne. */
+  function addSessions(base, list) {
+    const known = new Map(base.sessions.map((s) => [minuteOf(s.start), s]));
+    let nextId = Math.max(0, ...base.sessions.map((s) => s.id)) + 1, completed = 0;
     const added = [], newExos = [];
-    [...byStart.values()].sort((a, b) => a.start - b.start).forEach((s) => {
-      if (known.has(Math.floor(s.start / 60000))) return;
+    [...list].sort((a, b) => a.start - b.start).forEach((s) => {
+      const old = known.get(minuteOf(s.start));
+      if (old) {
+        if (!old.end && s.end) { old.end = s.end; if (!old.description) old.description = s.description; completed++; }
+        return;
+      }
       const id = nextId++;
-      base.sessions.push({ id, start: s.start, end: s.end, titre: s.titre, categorie: GT.categorie(s.titre), description: s.description, ressenti: null, fc: null });
+      const rec = { id, start: s.start, end: s.end, titre: s.titre, categorie: GT.categorie(s.titre), description: s.description, ressenti: null, fc: s.fc || null };
+      base.sessions.push(rec); known.set(minuteOf(s.start), rec);
       s.sets.forEach((x) => {
         base.sets.push({ sid: id, ...x });
         if (!base.groups[x.exercice]) { base.groups[x.exercice] = 'À classer'; newExos.push(x.exercice); }
@@ -88,8 +101,61 @@
       added.push(s);
     });
     base.sessions.sort((a, b) => a.start - b.start);
-    return { added, newExos };
+    return { added, newExos, completed };
+  }
+
+  /* ---------- Hevy : texte copié depuis « Partager » ----------
+     Titre / « Le mardi 15 déc. 2026 à 17:38 » / exercices / « Série 1: 68.3 kg x 12 [Échec] ».
+     Plusieurs séances à la suite sont acceptées. Le texte ne donne ni la durée ni la fréquence cardiaque. */
+  const T_DATE = /^(?:Le\s+)?(?:[^\s\d]+\s+)?(\d{1,2})(?:er)?\s+([^\s.\d]+)\.?\s+(\d{4})(?:\s+à|,)?\s+(\d{1,2})\s*[:h]\s*(\d{2})$/i;
+  const T_SET = /^Série\s+(\d+)\s*:\s*(.+?)\s*(?:\[([^\]]+)\])?$/i;
+  const T_TYPE = (s) => (!s ? 'normale' : /chec/i.test(s) ? 'échec' : /chauff/i.test(s) ? 'échauffement' : /d[ée]gress|drop/i.test(s) ? 'dégressive' : 'normale');
+
+  function setValue(v) {
+    const out = { charge: null, reps: null, distance: null, duree: null };
+    let rest = v, m;
+    const take = (re, f) => { m = re.exec(rest); if (m) { f(m); rest = rest.replace(m[0], ' '); } };
+    take(/([+-]?[\d.,]+)\s*kg/i, (x) => { out.charge = Math.abs(n(x[1])); });
+    take(/([\d.,]+)\s*km/i, (x) => { out.distance = n(x[1]); });
+    take(/(?:[x×]\s*(\d+)(?:\s*(?:répétitions?|reps?))?|(\d+)\s*(?:répétitions?|reps?))/i, (x) => { out.reps = +(x[1] || x[2]); });
+    take(/(?=\d)(?:(\d+)\s*h(?:eures?)?\s*)?(?:(\d+)\s*min\s*)?(?:(\d+)\s*s(?:ec)?)?(?=\s|$)/i, (x) => { if (x[1] || x[2] || x[3]) out.duree = (+x[1] || 0) * 3600 + (+x[2] || 0) * 60 + (+x[3] || 0); });
+    // Tout doit avoir été compris : sinon la ligne est signalée plutôt qu'enregistrée à moitié
+    const ok = /^[\s\-–,·]*$/.test(rest) && Object.values(out).some((x) => x !== null);
+    return ok ? out : null;
+  }
+
+  /** Lit le texte. Renvoie { sessions, unread: [lignes de série non comprises] }. */
+  GT.parseHevyText = function (text) {
+    const sessions = [], unread = [];
+    let cur = null, exo = null, name = null, notes = [], blank = true;
+    // Un nom resté sans série avant le premier exercice est la description de la séance
+    const flush = () => { if (name && cur && !cur.sets.length && !exo) cur.description = [cur.description, name, ...notes].filter(Boolean).join(' '); };
+    String(text).replace(/[\u00a0\u202f\u2009]/g, ' ').replace(/[\u200b\u200e\u200f\ufeff]/g, '').split(/\r?\n/).forEach((raw) => {
+      const l = raw.trim();
+      if (!l) { blank = true; return; }
+      if (/^(@hevy|https?:\/\/)/i.test(l)) { flush(); name = exo = null; notes = []; blank = true; return; }
+      const d = T_DATE.exec(l), mo = d && MOIS[d[2].toLowerCase()];
+      if (mo) {
+        cur = { start: Date.UTC(+d[3], mo - 1, +d[1], +d[4], +d[5]), end: null, titre: name || 'Séance', description: '', sets: [] };
+        sessions.push(cur); name = exo = null; notes = []; blank = true;
+        return;
+      }
+      const s = T_SET.exec(l);
+      if (s) {
+        if (name) { exo = { nom: name, note: notes.join(' ') }; name = null; notes = []; }
+        const v = setValue(s[2]);
+        if (!cur || !exo || !v) { unread.push(l); return; }
+        cur.sets.push({ exercice: RENOMMAGES[exo.nom] || exo.nom, orig: exo.nom, n: +s[1] - 1, type: T_TYPE(s[3]), ...v, rpe: null, note: exo.note });
+        blank = false;
+        return;
+      }
+      if (name && !blank) notes.push(l); else { flush(); name = l; notes = []; }
+      blank = false;
+    });
+    return { sessions: sessions.filter((s) => s.sets.length), unread };
   };
+  GT.knownSession = (base, start) => base.sessions.some((s) => minuteOf(s.start) === minuteOf(start));
+  GT.mergeHevySessions = (base, list) => addSessions(base, list);
 
   /* ---------- Balance : export okok-...-weight.xls ---------- */
   const COLS = {

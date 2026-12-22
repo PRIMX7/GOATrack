@@ -12,10 +12,11 @@ Le fichier est lu dans le navigateur : rien n'est envoyé sur internet.
 
 ## Sur téléphone (recommandé)
 
-GOATrack s'installe comme une app : ouvre son adresse dans Chrome, menu ⋮ → **Installer l'application** (ou « Ajouter à l'écran d'accueil »). Elle fonctionne ensuite hors connexion.
+GOATrack s'installe comme une app : ouvre son adresse dans Chrome, puis **Plus → Installer l'app** (ou menu ⋮ → « Installer l'application »). Elle fonctionne ensuite hors connexion.
 
 - **Première fois** : onglet Données → « Restaurer depuis un fichier Excel » → choisis ta sauvegarde `GOATrack_base.xlsx` (par exemple depuis Google Drive).
 - **Chaque semaine** : exporte depuis Hevy (Profil → Réglages → Exporter et importer des données → Exporter les entraînements) et depuis l'app de la balance, puis onglet Données → « Choisir les exports ». Seules les séances et pesées absentes sont ajoutées.
+- **Texte Hevy** : dans Hevy, Partager → Copier le texte, puis onglet Données → colle-le dans le cadre. L'app affiche les séances lues, propose d'ajouter durée et fréquence cardiaque, et ignore celles déjà présentes. Un export .csv importé plus tard complète la durée manquante.
 - **Sommeil** : une fois par semaine, onglet Données → Saisie rapide → Sommeil : recopie l'heure de coucher, l'heure de lever et le score de tes 7 dernières nuits (écran Sommeil de Samsung Health). L'onglet Sommeil montre la durée, les horaires, la régularité et le lien avec tes séances.
 - **Historique du sommeil** : export Samsung Health (Réglages → Télécharger les données personnelles), puis « Choisir les exports » avec les trois fichiers `…shealth.sleep…`, `…sleep_stage…` et `…vitality_score…`. Seules les nuits mesurées par la montre sont ajoutées, une par jour de réveil ; les heures saisies à la main sont conservées.
 - **Saisie rapide** (onglet Données) : mensurations, événements, objectifs. Fréquence cardiaque et ressenti : dans la fiche de chaque séance.
