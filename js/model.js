@@ -101,8 +101,15 @@
       .map((o) => ({ debut: d(o['Début']), fin: num(o['Fin']) !== null ? d(o['Fin']) : d(o['Début']), titre: str(o['Titre']), note: str(o['Note']) }))
       .sort((a, b) => a.debut - b.debut) : [];
 
+    // Sommeil : une ligne par nuit, repérée par la date du réveil
+    const sleep = sheets['Sommeil'] ? objects(sheets['Sommeil'])
+      .filter((o) => num(o['Coucher']) !== null && num(o['Lever']) !== null)
+      .map((o) => ({ debut: d(o['Coucher']), fin: d(o['Lever']), score: num(o['Score']), profond: num(o['Sommeil profond (min)']), notes: str(o['Notes']) }))
+      .filter((x) => x.fin > x.debut)
+      .sort((a, b) => a.fin - b.fin) : [];
+
     if (!weights.length && !sessions.length) throw new Error('Aucune pesée ni séance trouvée dans le fichier.');
-    return { weights, sessions, sets, groups, phases, mesures, events };
+    return { weights, sessions, sets, groups, phases, mesures, events, sleep };
   };
 
   const e1rm = (s) => (s.type !== 'échauffement' && s.charge > 0 && s.reps >= 1 && s.reps <= 12 ? s.charge * (1 + s.reps / 30) : null);
@@ -171,11 +178,20 @@
     });
 
     const model = { weights, sessions, groups, exos, prs, byId, mesures: base.mesures || [], events: base.events || [] };
+    // Nuits : durée en minutes, date du réveil (jour) et décalage de l'heure de coucher par rapport à minuit
+    model.sleep = (base.sleep || []).map((x) => {
+      const jour = GT.dayStart(x.fin);
+      const c = new Date(x.debut), coucherMin = c.getUTCHours() * 60 + c.getUTCMinutes();
+      const l = new Date(x.fin);
+      return { ...x, jour, duree: Math.round((x.fin - x.debut) / 60000), coucherMin: coucherMin < 12 * 60 ? coucherMin + 24 * 60 : coucherMin, leverMin: l.getUTCHours() * 60 + l.getUTCMinutes() };
+    }).sort((a, b) => a.fin - b.fin);
     planPhases(model, base.phases || []);
     model.rate = GT.weightRate(weights, GT.nowNaive(), 28);
     model.goat = goat(model);
     return model;
   };
+
+  GT.SLEEP_GOAL = 7.5 * 60; // objectif de sommeil : 7 h 30 par nuit
 
   /* ---------- Objectifs : phases et rythme ---------- */
   function planPhases(model, raw) {

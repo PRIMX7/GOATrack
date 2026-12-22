@@ -6,7 +6,7 @@
 
   const TABS = [
     ['accueil', 'Accueil'], ['poids', 'Poids'], ['seances', 'Séances'],
-    ['exercices', 'Exercices'], ['retro', 'Rétro'], ['goat', 'Niveau GOAT'], ['donnees', 'Données'],
+    ['exercices', 'Exercices'], ['sommeil', 'Sommeil'], ['retro', 'Rétro'], ['goat', 'Niveau GOAT'], ['donnees', 'Données'],
   ];
   const RANGES = [['3m', '3 mois', 3], ['6m', '6 mois', 6], ['1a', '1 an', 12], ['tout', 'Tout', null]];
   const MAIN_GROUPS = ['Pectoraux', 'Dos', 'Jambes', 'Épaules', 'Biceps', 'Triceps'];
@@ -282,6 +282,13 @@
       if (f.graisseKg !== null && l.graisseKg !== null && f !== l) {
         out.push({ icon: '🧬', tone: 'info', value: `${GT.fmtSigned(l.graisseKg - f.graisseKg)} kg`, label: 'de graisse', detail: `masse maigre ${GT.fmtSigned(l.maigre - f.maigre)} kg depuis le ${GT.fmtDate(f.t, 'day')}` });
       }
+    }
+    const nights7 = (m.sleep || []).filter((x) => x.jour > GT.dayStart(now) - 7 * DAY);
+    if (nights7.length >= 3) {
+      const av = nights7.reduce((a, x) => a + x.duree, 0) / nights7.length;
+      out.push({ icon: '😴', tone: av >= GT.SLEEP_GOAL - 10 ? 'good' : 'warn', value: `${Math.floor(av / 60)} h ${String(Math.round(av % 60)).padStart(2, '0')}`, label: 'de sommeil par nuit (7 j)', detail: av >= GT.SLEEP_GOAL - 10 ? 'Objectif 7 h 30 tenu' : `Objectif 7 h 30 · ${nights7.filter((x) => x.duree < GT.SLEEP_GOAL).length} nuits trop courtes` });
+    } else if ((m.sleep || []).length === 0) {
+      out.push({ icon: '😴', tone: 'info', value: 'À saisir', label: 'ton sommeil', detail: 'Onglet Données → Saisie rapide → Sommeil' });
     }
     if (S.length) {
       const last = S[S.length - 1];
@@ -954,6 +961,74 @@
     });
   }
 
+  /* ---------- Vue : Sommeil ---------- */
+  const hmDur = (min) => `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, '0')}`;
+  const clock = (min) => { const v = ((Math.round(min) % 1440) + 1440) % 1440; return `${String(Math.floor(v / 60)).padStart(2, '0')} h ${String(v % 60).padStart(2, '0')}`; };
+  const medianOf = (arr) => { const v = [...arr].sort((a, b) => a - b), k = Math.floor(v.length / 2); return v.length % 2 ? v[k] : (v[k - 1] + v[k]) / 2; };
+
+  function viewSommeil(root) {
+    const m = state.model, now = GT.nowNaive(), col = C(), GOAL = GT.SLEEP_GOAL;
+    const all = m.sleep;
+    if (!all.length) {
+      const c = card(root, { title: 'Pas encore de nuit enregistrée', expand: false });
+      h('p', null, 'Une fois par semaine, recopie tes 7 dernières nuits depuis l’écran Sommeil de Samsung Health : heure de coucher, heure de lever et score. Ça prend environ une minute.', c);
+      const b = h('button', 'primary', 'Saisir ma semaine de sommeil', c); b.type = 'button';
+      b.addEventListener('click', () => { state.entryTab = 'sommeil'; state.sleepOffset = 0; go('donnees'); });
+      return;
+    }
+    const filters = h('div', 'filters', null, root);
+    const SR = [['1m', '1 mois', 1], ['3m', '3 mois', 3], ['6m', '6 mois', 6], ['tout', 'Tout', null]];
+    state.sleepRange = state.sleepRange || '1m';
+    segmented(filters, SR, state.sleepRange, (k) => { state.sleepRange = k; render(); }, 'Période');
+    const addB = h('button', 'ghost', '+ Saisir des nuits', filters); addB.type = 'button';
+    addB.addEventListener('click', () => { state.entryTab = 'sommeil'; state.sleepOffset = 0; go('donnees'); });
+    const r = SR.find((x) => x[0] === state.sleepRange);
+    const from = r[2] ? GT.addMonths(now, -r[2]) : -Infinity;
+    const N = all.filter((x) => x.jour >= from);
+    if (!N.length) { h('p', 'empty card', 'Aucune nuit sur cette période.', root); return; }
+
+    const avg = N.reduce((a, x) => a + x.duree, 0) / N.length;
+    const okN = N.filter((x) => x.duree >= GOAL).length;
+    const cMed = medianOf(N.map((x) => x.coucherMin)), lMed = medianOf(N.map((x) => x.leverMin));
+    const sd = Math.sqrt(N.reduce((a, x) => a + (x.coucherMin - cMed) ** 2, 0) / N.length);
+    const scores = N.filter((x) => x.score !== null && x.score !== undefined);
+    const tiles = h('div', 'tiles', null, root);
+    tile(tiles, { label: 'Durée moyenne', value: hmDur(avg), delta: `${avg >= GOAL ? '+' : '−'}${Math.abs(avg - GOAL) < 60 ? Math.round(Math.abs(avg - GOAL)) + ' min' : hmDur(Math.abs(avg - GOAL))} vs objectif 7 h 30`, good: avg >= GOAL - 10 });
+    tile(tiles, { label: 'Nuits à l’objectif', value: `${okN} / ${N.length}`, note: `${fmt((okN / N.length) * 100)} % des nuits ≥ 7 h 30` });
+    tile(tiles, { label: 'Coucher', value: clock(cMed), note: 'heure médiane' });
+    tile(tiles, { label: 'Lever', value: clock(lMed), note: 'heure médiane' });
+    tile(tiles, { label: 'Régularité du coucher', value: `± ${fmt(sd)} min`, note: sd <= 30 ? 'régulier 👍' : sd <= 60 ? 'assez irrégulier' : 'très irrégulier', good: sd <= 30 ? true : sd > 60 ? false : null, delta: null });
+    if (scores.length) tile(tiles, { label: 'Score moyen', value: fmt(scores.reduce((a, x) => a + x.score, 0) / scores.length), note: `sur ${plural(scores.length, 'nuit', 'nuits')}` });
+
+    const lab = (x) => GT.fmtDate(x.jour, 'day').replace('.', '');
+    const nights = N.map((x) => ({ ...x, label: lab(x), long: `Nuit du ${GT.fmtDate(x.jour - DAY, 'day')} au ${GT.fmtDate(x.jour, 'long')}`, short: x.duree < GOAL }));
+    const tableRows = () => ({ cols: [{ label: 'Réveil', get: (x) => GT.fmtDate(x.jour) }, { label: 'Coucher', get: (x) => clock(x.coucherMin) }, { label: 'Lever', get: (x) => clock(x.leverMin) }, { label: 'Durée', num: true, get: (x) => hmDur(x.duree) }, { label: 'Score', num: true, get: (x) => x.score ?? '' }], rows: [...nights].reverse() });
+    const g = h('div', 'grid two', null, root);
+    const dc = card(g, { title: 'Durée de chaque nuit', sub: 'heures · en orange, les nuits sous l’objectif de 7 h 30', table: tableRows });
+    draw(GT.columnChart, dc, { data: nights.map((x) => ({ label: x.long, short: x.label, value: x.duree / 60, tip: hmDur(x.duree), color: x.short ? col.s2 : col.s1 })), yFmt: (v) => fmt(v, v % 1 ? 1 : 0) + ' h', goalLine: { y: GOAL / 60, label: 'Objectif', fmt: () => '7 h 30' }, avgLine: { y: avg / 60, label: 'Moyenne', fmt: () => hmDur(avg) }, height: 250 });
+    const hc = card(g, { title: 'Horaires', sub: 'une barre par nuit, du coucher (en haut) au lever (en bas)', table: tableRows });
+    draw(GT.sleepChart, hc, { nights, color: col.s1, colorShort: col.s2, label: 'Heures de coucher et de lever' });
+    if (scores.length >= 2) {
+      const sc = card(root, { title: 'Score de sommeil', sub: 'donné par Samsung Health', table: tableRows });
+      draw(GT.lineChart, sc, { series: [{ name: 'Score', color: col.s1, points: scores.map((x) => ({ x: x.jour, y: x.score })) }], yDec: 0, height: 200, tipDate: (t) => GT.fmtDate(t) });
+    }
+
+    // Sommeil et séances : la séance du jour comparée selon la nuit d'avant
+    const byDay = new Map(all.map((x) => [x.jour, x]));
+    const pairs = m.sessions.map((s) => ({ s, n: byDay.get(GT.dayStart(s.start)) })).filter((p) => p.n && p.n.fin <= p.s.start);
+    const lc = card(root, { title: 'Sommeil et séances', sub: 'la séance du jour selon la nuit d’avant', expand: false });
+    const groups = [['Nuit ≥ 7 h 30', pairs.filter((p) => p.n.duree >= GOAL)], ['Nuit < 7 h 30', pairs.filter((p) => p.n.duree < GOAL)]];
+    if (groups.every(([, arr]) => arr.length >= 2)) {
+      const prBy = {};
+      m.prs.forEach((p) => (prBy[p.sid] = (prBy[p.sid] || 0) + 1));
+      const fcAvg = (arr) => { const v = arr.filter((p) => p.s.fc); return v.length ? fmt(v.reduce((a, p) => a + p.s.fc, 0) / v.length) + ' bpm' : '–'; };
+      GT.table(lc, [{ label: 'Après une…', get: 0 }, { label: 'Séances', num: true, get: (g2) => g2[1].length }, { label: 'Records / séance', num: true, get: (g2) => fmt(g2[1].reduce((a, p) => a + (prBy[p.s.id] || 0), 0) / g2[1].length, 1) }, { label: 'Volume moyen', num: true, get: (g2) => kgOrT(g2[1].reduce((a, p) => a + p.s.volume, 0) / g2[1].length) }, { label: 'FC moyenne', num: true, get: (g2) => fcAvg(g2[1]) }], groups);
+      h('p', 'tiny muted', 'À lire avec prudence tant qu’il y a peu de séances : la forme dépend aussi du programme, de l’alimentation et du stress.', lc);
+    } else {
+      h('p', 'muted', `Pas encore assez de données : il faut au moins 2 séances après une bonne nuit et 2 après une nuit courte (actuellement ${groups[0][1].length} et ${groups[1][1].length}).`, lc);
+    }
+  }
+
   /* ---------- Vue : Rétrospective de l'année ---------- */
   const yearOf = (t) => new Date(t).getUTCFullYear();
   function yearStats(m, y) {
@@ -1319,8 +1394,8 @@
   /* ---------- Saisie rapide : mensurations, événements, objectifs ---------- */
   function quickEntry(root) {
     const qc = card(root, { title: 'Saisie rapide', sub: 'Ce qui ne vient ni de Hevy ni de la balance.', expand: false });
-    const tabs = [['mesure', 'Mensurations'], ['event', 'Événement'], ['phase', 'Objectif']];
-    state.entryTab = state.entryTab || 'mesure';
+    const tabs = [['sommeil', 'Sommeil'], ['mesure', 'Mensurations'], ['event', 'Événement'], ['phase', 'Objectif']];
+    state.entryTab = state.entryTab || 'sommeil';
     segmented(qc, tabs, state.entryTab, (k) => { state.entryTab = k; render(); }, 'Type de saisie');
     const form = h('form', 'qform', null, qc);
     const todayStr = new Date().toISOString().slice(0, 10);
@@ -1339,7 +1414,52 @@
     const listBox = h('div', 'qlist', null, qc);
     const delBtn = (parent, onDel) => { const b = h('button', 'ghost small', 'Supprimer', parent); b.type = 'button'; b.addEventListener('click', () => { if (confirm('Supprimer cette ligne ?')) { onDel(); commit(); } }); };
 
-    if (state.entryTab === 'mesure') {
+    if (state.entryTab === 'sommeil') {
+      // Ma semaine de sommeil : les 7 dernières nuits, repérées par le jour du réveil
+      form.classList.add('sleep-form');
+      const off = state.sleepOffset || 0;
+      const last = GT.dayStart(GT.nowNaive()) - off * 7 * DAY;
+      const nav = h('div', 'sleep-nav', null, form);
+      const pb = h('button', 'ghost small', '◀ Semaine précédente', nav); pb.type = 'button';
+      pb.addEventListener('click', () => { state.sleepOffset = off + 1; render(); });
+      h('span', 'muted small', `Réveils du ${GT.fmtDate(last - 6 * DAY, 'day')} au ${GT.fmtDate(last, 'day')}`, nav);
+      if (off > 0) { const nb = h('button', 'ghost small', 'Semaine suivante ▶', nav); nb.type = 'button'; nb.addEventListener('click', () => { state.sleepOffset = off - 1; render(); }); }
+      const head = h('div', 'sleep-row head', null, form);
+      ['Nuit', 'Coucher', 'Lever', 'Score'].forEach((x) => h('span', null, x, head));
+      const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+      const days = [];
+      for (let i = 0; i < 7; i++) {
+        const wake = last - i * DAY, ex = state.base.sleep.find((x) => GT.dayStart(x.fin) === wake);
+        const r = h('div', 'sleep-row' + (ex ? ' done' : ''), null, form);
+        h('span', 'sleep-day', `${ex ? '✓ ' : ''}${GT.fmtDate(wake - DAY, 'day')} → ${new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'short', day: 'numeric' }).format(new Date(wake))}`, r);
+        const mk = (type, name, val, extra = {}) => { const i2 = h('input', null, null, r); i2.type = type; i2.name = name; if (val !== undefined && val !== null) i2.value = val; Object.assign(i2, extra); i2.setAttribute('aria-label', `${name.slice(0, -1)} nuit ${GT.fmtDate(wake)}`); return i2; };
+        mk('time', 'c' + i, ex ? hhmm(ex.debut) : '');
+        mk('time', 'l' + i, ex ? hhmm(ex.fin) : '');
+        mk('number', 's' + i, ex ? ex.score : '', { min: 0, max: 100, inputMode: 'numeric', placeholder: '–' });
+        days.push(wake);
+      }
+      h('p', 'tiny muted', 'Recopie les heures de l’écran Sommeil de Samsung Health. Le score est facultatif. Une nuit déjà saisie (✓) est remplacée si tu modifies ses heures.', form);
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const f = new FormData(form);
+        const toMin = (s) => { const [hh, mm] = s.split(':').map(Number); return hh * 60 + mm; };
+        let n = 0, bad = [];
+        days.forEach((wake, i) => {
+          const c = f.get('c' + i), l = f.get('l' + i), s = f.get('s' + i);
+          if (!c || !l) return;
+          const lm = toMin(l), cm = toMin(c);
+          const fin = wake + lm * 60000, debut = (cm > lm ? wake - DAY : wake) + cm * 60000;
+          const dur = (fin - debut) / 60000;
+          if (dur < 60 || dur > 16 * 60) { bad.push(GT.fmtDate(wake)); return; }
+          const ex = state.base.sleep.find((x) => GT.dayStart(x.fin) === wake);
+          const val = { debut, fin, score: s === '' || s === null ? null : +s };
+          if (ex) Object.assign(ex, val); else state.base.sleep.push({ ...val, profond: null, notes: '' });
+          n++;
+        });
+        if (bad.length) alert(`Durée invraisemblable pour la nuit du ${bad.join(', ')} : vérifie les heures.`);
+        if (n) { state.base.sleep.sort((a, b) => a.fin - b.fin); commit(); }
+      };
+    } else if (state.entryTab === 'mesure') {
       field('Date', 'date', 'date', { value: todayStr, required: true });
       [['Tour de taille (cm)', 'taille'], ['Épaules (cm)', 'epaules'], ['Poitrine (cm)', 'poitrine'], ['Bras droit (cm)', 'brasD'], ['Bras gauche (cm)', 'brasG'], ['Cuisse (cm)', 'cuisse']].forEach(([l, k]) => field(l, k));
       field('Notes', 'notes', 'text');
@@ -1454,7 +1574,7 @@
   }
 
   /* ---------- Navigation ---------- */
-  const VIEWS = { accueil: viewAccueil, poids: viewPoids, seances: viewSeances, exercices: viewExercices, retro: viewRetro, goat: viewGoat, donnees: viewDonnees };
+  const VIEWS = { accueil: viewAccueil, poids: viewPoids, seances: viewSeances, exercices: viewExercices, sommeil: viewSommeil, retro: viewRetro, goat: viewGoat, donnees: viewDonnees };
 
   function go(tab) {
     state.tab = tab;
@@ -1520,7 +1640,7 @@
     if (saved && saved.base) {
       try {
         const b = saved.base;
-        b.phases = b.phases || []; b.mesures = b.mesures || []; b.events = b.events || []; b.groups = b.groups || {};
+        b.phases = b.phases || []; b.mesures = b.mesures || []; b.events = b.events || []; b.groups = b.groups || {}; b.sleep = b.sleep || [];
         state.base = b; state.model = GT.build(b); state.meta = saved.meta || {};
         if (!state.meta.persisted) { state.meta.persisted = await GT.persist(); if (state.meta.persisted) GT.save(state.base, state.meta); }
       } catch (e) { state.model = null; state.base = null; }

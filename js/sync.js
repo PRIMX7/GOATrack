@@ -163,6 +163,8 @@
         rows: (base.mesures || []).map((m) => [m.t, m.taille, m.epaules, m.poitrine, m.brasD, m.brasG, m.cuisse, m.notes]) },
       { name: 'Événements', columns: [C('Début', 12, 'date'), C('Fin', 12, 'date'), C('Titre', 26), C('Note', 90)],
         rows: (base.events || []).map((e) => [e.debut, e.fin, e.titre, e.note]) },
+      { name: 'Sommeil', columns: [C('Date (réveil)', 12, 'date'), C('Coucher', 16, 'datetime'), C('Lever', 16, 'datetime'), C('Durée (min)', 9), C('Score', 8), C('Sommeil profond (min)', 11), C('Notes', 40)],
+        rows: (base.sleep || []).map((x) => [Math.floor(x.fin / DAY) * DAY, x.debut, x.fin, Math.round((x.fin - x.debut) / 60000), x.score, x.profond, x.notes]) },
     ];
     return GT.writeXlsx(sheets);
   };

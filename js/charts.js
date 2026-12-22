@@ -551,6 +551,45 @@
     });
   };
 
+  /* ---------- Horaires de sommeil : une barre par nuit, du coucher au lever ----------
+     nights : [{ jour, coucherMin (minutes depuis minuit la veille, +1440 si après minuit), leverMin, duree, label }] */
+  GT.sleepChart = function (container, o) {
+    container.replaceChildren();
+    container.classList.add('chart');
+    const N = o.nights;
+    if (!N.length) return emptyState(container);
+    const H = o.height || 260, W = Math.max(260, container.clientWidth || 600);
+    const m = { l: 46, r: 14, t: 14, b: 28 };
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const top = Math.floor((Math.min(...N.map((x) => x.coucherMin)) - 30) / 60) * 60;
+    const bot = Math.ceil((Math.max(...N.map((x) => x.leverMin + 1440)) + 30) / 60) * 60;
+    const Y = (v) => m.t + ((v - top) / (bot - top)) * ph;
+    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label || '' }, container);
+    const g = svgEl('g', { class: 'grid' }, svg);
+    const step = bot - top > 12 * 60 ? 180 : 120;
+    for (let v = Math.ceil(top / step) * step; v <= bot; v += step) {
+      svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, g);
+      const tx = svgEl('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end', class: 'tick' }, g);
+      tx.textContent = `${String((v / 60) % 24).padStart(2, '0')} h`;
+    }
+    const band = pw / N.length, bw = Math.max(3, Math.min(16, band - 3));
+    const every = Math.max(1, Math.ceil(N.length / Math.max(2, Math.floor(pw / 52))));
+    const tip = tooltip(container);
+    const hm = (v) => `${String(Math.floor(v / 60) % 24).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`;
+    N.forEach((x, i) => {
+      const cx = m.l + band * (i + 0.5), y0 = Y(x.coucherMin), y1 = Y(x.leverMin + 1440);
+      const bar = svgEl('rect', { x: cx - bw / 2, y: y0, width: bw, height: Math.max(2, y1 - y0), rx: Math.min(4, bw / 2), fill: x.short ? o.colorShort : o.color, class: 'bar' }, svg);
+      if (i % every === 0) { const tx = svgEl('text', { x: cx, y: H - 8, 'text-anchor': 'middle', class: 'tick' }, svg); tx.textContent = x.label; }
+      const hit = svgEl('rect', { x: m.l + band * i, y: m.t, width: band, height: ph, fill: 'transparent', tabindex: 0, class: 'hit' }, svg);
+      const txt = `${hm(x.coucherMin)} → ${hm(x.leverMin)} · ${Math.floor(x.duree / 60)} h ${String(x.duree % 60).padStart(2, '0')}`;
+      hit.setAttribute('aria-label', `${x.long} : ${txt}`);
+      const on = () => { bar.classList.add('on'); tip.show(cx, y0, x.long, [{ color: x.short ? o.colorShort : o.color, value: txt, label: x.score !== null && x.score !== undefined ? `score ${x.score}` : '' }]); };
+      const off = () => { bar.classList.remove('on'); tip.hide(); };
+      hit.addEventListener('pointerenter', on); hit.addEventListener('focus', on);
+      hit.addEventListener('pointerleave', off); hit.addEventListener('blur', off);
+    });
+  };
+
   /* ---------- Tableau (vue accessible de chaque graphique) ---------- */
   GT.table = function (container, cols, rows, opts = {}) {
     const wrap = h('div', 'table-wrap', null, container);
