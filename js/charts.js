@@ -590,6 +590,73 @@
     });
   };
 
+  /* ---------- La montagne : la courbe de poids devient un relief ----------
+     L'altitude est le poids. La chèvre est à la dernière pesée, le drapeau à l'objectif.
+     o : weights [{ t, poids }], goal { y, x } | null, now, note { t, label } | null, height */
+  const GOAT = 'M12 40C16 31 34 32 48 32C58 32 62 26 66 18L70 12C74 9 80 10 84 14L93 22C95 25 92 28 88 27L80 27C78 34 76 42 72 50C70 55 66 58 62 59L20 58C12 56 9 48 12 40ZM85 26L83 39L78 27ZM75 12C68-5 48-6 42 9C50 2 62 4 67 17ZM71 16L59 19L69 23ZM14 40L5 31L18 34ZM18 54L18 88L24 88L30 57ZM31 57L34 88L40 88L41 57ZM52 57L52 88L58 88L62 57ZM61 56L68 87L74 86L71 50Z';
+  GT.mountain = function (container, o) {
+    container.replaceChildren();
+    const W = Math.max(300, container.clientWidth || 390), H = o.height || 340, top = 64, low = H - 78;
+    const ws = o.weights, last = ws[ws.length - 1], x0 = ws[0].t;
+    const x1 = Math.max(o.goal ? o.goal.x : 0, last.t + (last.t - x0) * 0.12, last.t + 20 * DAY);
+    const padR = o.goal ? 20 : 0;
+    const X = (t) => ((t - x0) / (x1 - x0)) * (W - padR);
+    // Relief : poids moyen par tranche de temps, pour garder la tendance et pas chaque pesée
+    const step = (x1 - x0) / (W < 600 ? 19 : 26), bins = new Map();
+    ws.forEach((w) => { const k = Math.floor((w.t - x0) / step); if (!bins.has(k)) bins.set(k, []); bins.get(k).push(w); });
+    let pts = [...bins.values()].map((a) => ({ t: a.reduce((s, w) => s + w.t, 0) / a.length, y: a.reduce((s, w) => s + w.poids, 0) / a.length }));
+    const all = [...pts.map((p) => p.y), last.poids, ...(o.goal ? [o.goal.y] : [])];
+    const lo = Math.min(...all), hi = Math.max(...all), span = Math.max(1.5, hi - lo);
+    const Y = (v) => low - ((v - lo) / span) * (low - top);
+    const gx = X(last.t), gy = Y(last.poids);
+    const past = pts.map((p) => [X(p.t), Y(p.y)]).filter((p) => p[0] < gx - 6);
+    if (past.length) past.unshift([0, past[0][1] - 10]); else past.push([0, gy + 10]);
+    past.push([gx, gy]);
+    const P = (a) => a.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ');
+    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'mountain', role: 'img', 'aria-label': o.label || '' }, container);
+    const far = (base, amp, n, cls, seed) => { const a = [[0, base]]; for (let i = 1; i <= n; i++) a.push([(W * i) / n, base + ((i + seed) % 2 ? -amp : amp * 0.4) * (0.75 + ((i * 7 + seed * 3) % 5) / 10)]); svgEl('polygon', { points: `${P(a)} ${W},${H} 0,${H}`, class: cls }, svg); };
+    const nR = Math.max(6, Math.round(W / 65));
+    far(top + (low - top) * 0.36, 34, nR, 'm-far', 0);
+    far(top + (low - top) * 0.62, 34, nR - 1, 'm-mid', 1);
+    const uid = 'm' + Math.random().toString(36).slice(2, 7), defs = svgEl('defs', {}, svg);
+    const clip = (id, points) => svgEl('polygon', { points }, svgEl('clipPath', { id: uid + id }, defs));
+    // Neige : tout ce qui dépasse le haut du relief, bord irrégulier
+    const snow = (g, a, b, y) => { const n = Math.max(3, Math.round((b - a) / 17)), e = []; for (let i = 0; i <= n; i++) e.push([a + ((b - a) * i) / n, y + (i % 2 ? 9 : -7) + ((i * 5) % 4) * 2]); svgEl('polygon', { points: `${a},0 ${b},0 ${P(e.reverse())}`, class: 'm-snow' }, g); };
+    const snowY = top + (low - top) * 0.26;
+    let fut = [[gx, gy], [W, gy + 40]];
+    if (o.goal) {
+      const fx = X(Math.max(o.goal.x, last.t + 20 * DAY)), fy = Y(o.goal.y), d = [[0.12, 0.02], [0.2, 0.14], [0.27, 0.1], [0.46, 0.48], [0.54, 0.43], [0.84, 0.84]];
+      fut = [[gx, gy], ...d.map(([a, b]) => [gx + (fx - gx) * a, gy + (fy - gy) * b]), [fx, fy]];
+      clip('f', `${P([...fut, [W, fy + 24]])} ${W},${H} ${gx},${H}`);
+    } else clip('f', `${P(fut)} ${W},${H} ${gx},${H}`);
+    const gf = svgEl('g', { 'clip-path': `url(#${uid}f)` }, svg);
+    svgEl('rect', { x: gx, y: 0, width: W - gx, height: H, class: 'm-next' }, gf);
+    snow(gf, gx, W, snowY);
+    clip('p', `${P(past)} ${gx.toFixed(1)},${H} 0,${H}`);
+    const gp = svgEl('g', { 'clip-path': `url(#${uid}p)` }, svg);
+    svgEl('rect', { width: gx, height: H, class: 'm-done' }, gp);
+    const face = []; for (let i = 0; i <= 6; i++) face.push([(gx * i) / 6, low - 12 + (i % 2 ? 46 : 0)]);
+    svgEl('polygon', { points: `${P(face)} ${gx},${H} 0,${H}`, class: 'm-face' }, gp);
+    snow(gp, 0, gx, snowY);
+    if (o.goal) {
+      svgEl('polyline', { points: P(fut), class: 'm-trail' }, svg);
+      const [fx, fy] = fut[fut.length - 1], lab = o.goal.label, fw = lab.length * 8.4 + 26;
+      svgEl('path', { d: `M${fx} ${fy}V${fy - 46}`, class: 'm-pole' }, svg);
+      svgEl('path', { d: `M${fx} ${fy - 46}h${-fw}l9 11.5l-9 11.5h${fw}Z`, class: 'm-flag' }, svg);
+      const tx = svgEl('text', { x: fx - 8, y: fy - 29, 'text-anchor': 'end', class: 'm-flag-text' }, svg); tx.textContent = lab;
+    }
+    const s = Math.min(0.66, W / 600 + 0.02) < 0.6 ? 0.62 : 0.66;
+    const goat = svgEl('g', { class: 'm-goat', transform: `translate(${Math.max(2, gx - 64 * s).toFixed(1)} ${(gy - 86 * s).toFixed(1)}) scale(${s})` }, svg);
+    GOAT.split('Z').filter(Boolean).forEach((d) => svgEl('path', { d: d + 'Z' }, goat));
+    if (o.note) {
+      const near = past.slice(1).reduce((a, p) => (Math.abs(p[0] - X(o.note.t)) < Math.abs(a[0] - X(o.note.t)) ? p : a));
+      const half = o.note.label.length * 3.7, cx = Math.max(half + 8, Math.min(gx - 30, near[0]));
+      // Le nom se pose dans la roche : sous le point le plus bas du relief sur sa largeur
+      const under = past.filter((p) => Math.abs(p[0] - cx) < half + 24).reduce((a, p) => Math.max(a, p[1]), near[1]);
+      const tx = svgEl('text', { x: cx, y: Math.min(H - 14, under + 24), 'text-anchor': 'middle', class: 'm-note' }, svg); tx.textContent = o.note.label;
+    }
+  };
+
   /* ---------- Tableau (vue accessible de chaque graphique) ---------- */
   GT.table = function (container, cols, rows, opts = {}) {
     const wrap = h('div', 'table-wrap', null, container);

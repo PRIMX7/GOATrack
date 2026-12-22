@@ -8,6 +8,7 @@
     ['accueil', 'Accueil'], ['poids', 'Poids'], ['seances', 'Séances'],
     ['exercices', 'Exercices'], ['sommeil', 'Sommeil'], ['retro', 'Rétro'], ['goat', 'Niveau GOAT'], ['donnees', 'Données'],
   ];
+  const BOTTOM = [['accueil', 'Accueil', 'M4 11L12 4L20 11V20H4Z'], ['poids', 'Poids', 'M4 17L10 11L14 14L20 6'], ['seances', 'Séances', 'M3 12H21M6 7V17M18 7V17'], ['sommeil', 'Sommeil', 'M19 14A8 8 0 1 1 10 5A6.5 6.5 0 0 0 19 14Z'], ['plus', 'Plus', 'M5 7H19M5 12H19M5 17H19']];
   const RANGES = [['3m', '3 mois', 3], ['6m', '6 mois', 6], ['1a', '1 an', 12], ['tout', 'Tout', null]];
   const MAIN_GROUPS = ['Pectoraux', 'Dos', 'Jambes', 'Épaules', 'Biceps', 'Triceps'];
 
@@ -243,107 +244,117 @@
 
   /* ---------- À retenir : cartes courtes et colorées ----------
      Chaque carte : un chiffre clé, une étiquette courte, un détail. Ton : good (vert), warn (ambre), gold (record), info (bleu). */
-  function insights(m) {
-    const out = [];
-    const now = GT.nowNaive();
-    const w = m.weights, S = m.sessions, ph = m.phase;
-    if (w.length) {
-      const f = w[0], l = w[w.length - 1];
-      const days = Math.floor((now - l.t) / DAY);
-      const gs = goalState(m, l.poids);
-      if (gs) {
-        const p = gs.p;
-        out.push(gs.reached
-          ? { icon: '🏆', tone: 'gold', value: `${fmt(l.poids, 1)} kg`, label: 'objectif atteint', detail: `${p.phase} · ${fmt(p.cible, 1)} kg` }
-          : { icon: '🎯', tone: 'info', value: `${GT.fmtSigned(gs.rest)} kg`, label: `jusqu'à ${fmt(p.cible, 1)} kg`, detail: `${p.phase}${p.fin ? ' · le ' + GT.fmtDate(p.fin) : ''}`, meter: gs.frac });
-        if (p.rythme !== null && p.dir !== 0 && !gs.reached) {
-          const rv = m.rate.value;
-          if (rv === null) out.push({ icon: '⚖️', tone: 'warn', value: '—', label: 'rythme à mesurer', detail: 'Pèse-toi 3 ou 4 matins par semaine' });
-          else {
-            const slow = p.dir > 0 ? rv < p.rythme * 0.4 : rv > p.rythme * 0.4;
-            const fast = p.dir > 0 ? rv > Math.max(0.5, p.rythme * 2) : rv < Math.min(-1, p.rythme * 2);
-            out.push({ icon: slow ? '🐢' : fast ? '🚀' : '✅', tone: slow || fast ? 'warn' : 'good', value: `${GT.fmtSigned(rv, 2)} kg/sem.`, label: 'rythme sur 4 semaines',
-              detail: slow ? `Trop lent : ${p.dir > 0 ? '+' : '−'}200 kcal par jour` : fast ? `Trop rapide : ${p.dir > 0 ? '−' : '+'}200 kcal par jour` : `Dans la cible (${GT.fmtSigned(p.rythme, 2)})` });
-          }
-        }
-      }
-      if (days >= 14) out.push({ icon: '⚖️', tone: 'warn', value: `${days} j`, label: 'sans pesée', detail: 'Pèse-toi pour garder la courbe à jour' });
-      const ms = m.mesures.filter((x) => x.taille !== null);
-      if (ms.length >= 2) {
-        const base = ms.find((x) => x.t >= GT.dayStart(ph ? ph.debut : ms[0].t) - 7 * DAY) || ms[0];
-        const last = ms[ms.length - 1];
-        if (last !== base) {
-          const dw = last.taille - base.taille;
-          out.push({ icon: '📏', tone: dw >= 2 ? 'warn' : 'good', value: `${GT.fmtSigned(dw)} cm`, label: 'tour de taille', detail: dw >= 2 ? 'Prise moins propre : réduis le surplus' : `Prise propre depuis le ${GT.fmtDate(base.t, 'day')}` });
-        }
-      } else if (ph && ph.dir > 0) {
-        out.push({ icon: '📏', tone: 'info', value: 'À mesurer', label: 'tour de taille', detail: 'Une fois par semaine, onglet Mensurations' });
-      }
-      if (f.graisseKg !== null && l.graisseKg !== null && f !== l) {
-        out.push({ icon: '🧬', tone: 'info', value: `${GT.fmtSigned(l.graisseKg - f.graisseKg)} kg`, label: 'de graisse', detail: `masse maigre ${GT.fmtSigned(l.maigre - f.maigre)} kg depuis le ${GT.fmtDate(f.t, 'day')}` });
-      }
-    }
-    const nights7 = (m.sleep || []).filter((x) => x.jour > GT.dayStart(now) - 7 * DAY);
-    if (nights7.length >= 3) {
-      const av = nights7.reduce((a, x) => a + x.duree, 0) / nights7.length;
-      out.push({ icon: '😴', tone: av >= GT.SLEEP_GOAL - 10 ? 'good' : 'warn', value: `${Math.floor(av / 60)} h ${String(Math.round(av % 60)).padStart(2, '0')}`, label: 'de sommeil par nuit (7 j)', detail: av >= GT.SLEEP_GOAL - 10 ? 'Objectif 7 h 30 tenu' : `Objectif 7 h 30 · ${nights7.filter((x) => x.duree < GT.SLEEP_GOAL).length} nuits trop courtes` });
-    } else if ((m.sleep || []).length === 0) {
-      out.push({ icon: '😴', tone: 'info', value: 'À saisir', label: 'ton sommeil', detail: 'Onglet Données → Saisie rapide → Sommeil' });
-    }
-    if (S.length) {
-      const last = S[S.length - 1];
-      const gap = Math.floor((GT.dayStart(now) - GT.dayStart(last.start)) / DAY);
-      if (gap >= 7) out.push({ icon: '⏰', tone: 'warn', value: `${gap} j`, label: 'sans séance', detail: `Dernière : ${last.titre}` });
-      const recent = S.filter((s) => s.start > now - 28 * DAY).length;
-      const before = S.filter((s) => s.start > now - 365 * DAY && s.start <= now - 28 * DAY);
-      if (before.length) {
-        const rate = before.length / Math.max(1, (Math.min(365, (now - S[0].start) / DAY) - 28) / 7);
-        out.push({ icon: '📅', tone: recent / 4 >= rate * 0.9 ? 'good' : 'warn', value: `${fmt(recent / 4, 1)} / sem.`, label: 'séances sur 4 semaines', detail: `contre ${fmt(rate, 1)} / sem. avant` });
-      }
-      if (m.goalSessions) {
-        const wk0 = GT.weekStart(now);
-        let ok = 0;
-        for (let i = 1; i <= 8; i++) { const ws = wk0 - i * 7 * DAY; if (S.filter((s) => s.start >= ws && s.start < ws + 7 * DAY).length >= m.goalSessions) ok++; }
-        out.push({ icon: '🎯', tone: ok >= 6 ? 'good' : ok >= 3 ? 'info' : 'warn', value: `${ok} / 8`, label: `semaines à ${m.goalSessions} séances`, detail: 'sur les 8 dernières semaines', meter: ok / 8 });
-      }
-      const st = m.goat.streak;
-      if (st.current >= 2) out.push({ icon: '🔥', tone: st.current >= st.best ? 'gold' : 'info', value: `${st.current} sem.`, label: "d'affilée", detail: st.current >= st.best ? 'Ton record !' : `Record : ${st.best} semaines` });
-      const prs = m.prs.filter((p) => p.t > now - 30 * DAY);
-      if (prs.length) {
-        const top = prs.reduce((a, b) => (b.value / b.prev > a.value / a.prev ? b : a));
-        out.push({ icon: '📈', tone: 'gold', value: fmt(prs.length), label: prs.length > 1 ? 'records sur 30 jours' : 'record sur 30 jours', detail: `${top.exercice} ${GT.fmtSigned(top.value - top.prev)} kg` });
-      }
-    }
+  /* ---------- « À faire » et « À retenir » ----------
+     À faire : uniquement ce qui reste à saisir ou à importer ; disparaît une fois fait.
+     À retenir : trié en deux groupes, 3 lignes au plus chacun, du plus important au moins important. */
+  const avgOf = (arr) => arr.reduce((a, v) => a + v, 0) / arr.length;
+  const durTxt = (min) => `${Math.floor(Math.round(min) / 60)} h ${String(Math.round(min) % 60).padStart(2, '0')}`;
+  const CAT_SHORT = { 'Push (Pecs / Épaules / Triceps)': 'Push', 'Pull (Dos / Biceps)': 'Pull', Jambes: 'Jambes', 'Haut du corps / Super set': 'Haut du corps' };
+  function openEntry(tab) {
+    state.entryTab = tab; state.sleepOffset = 0; go('donnees');
+    const el = document.getElementById('saisie'); if (el) el.scrollIntoView({ block: 'start' });
+  }
+
+  function todos(m) {
+    const now = GT.nowNaive(), today = GT.dayStart(now), wk = GT.weekStart(now), out = [];
+    const done = m.sessions.filter((s) => s.start >= wk).length;
+    if (m.goalSessions && done < m.goalSessions) out.push({ t: 'Séances de la semaine', d: done ? 'Importe Hevy après chaque séance' : 'Déjà commencé ? Importe ton export Hevy', pips: [done, m.goalSessions], a: 'Importer', f: () => go('donnees') });
+    const we = m.weights.filter((x) => x.t >= wk).length;
+    if (we < 3) out.push({ t: 'Pesées de la semaine', d: 'Le matin à jeun, pour mesurer ton rythme', pips: [we, 3], a: 'Importer', f: () => go('donnees') });
+    const tt = lastMeasure(m, 'taille'), td = tt ? Math.round((today - GT.dayStart(tt.t)) / DAY) : null;
+    if (td === null || td >= 7) out.push({ t: 'Tour de taille', d: td === null ? 'Une première mesure pour suivre ta prise' : `Dernière mesure il y a ${td} jours`, a: 'Saisir', f: () => openEntry('mesure') });
+    const ln = m.sleep[m.sleep.length - 1], sd = ln ? Math.round((today - ln.jour) / DAY) : null;
+    if (sd === null || sd >= 7) out.push({ t: 'Nuits de la semaine', d: sd === null ? 'Recopie tes nuits depuis Samsung Health' : `Dernière nuit saisie il y a ${sd} jours`, a: 'Saisir', f: () => openEntry('sommeil') });
+    const uncl = Object.values(state.base.groups).filter((g) => g === 'À classer').length;
+    if (uncl) out.push({ t: 'Exercices à classer', d: `${plural(uncl, 'nouvel exercice', 'nouveaux exercices')} sans groupe musculaire`, a: 'Classer', f: () => go('donnees') });
+    const b = backupState();
+    if (b.pending) out.push({ t: 'Sauvegarde Excel', d: b.at ? `Dernière sauvegarde il y a ${plural(b.age, 'jour', 'jours')}` : 'Aucune sauvegarde pour l’instant', a: 'Sauvegarder', f: () => go('donnees') });
     return out;
   }
 
-  function insightCards(parent, m) {
-    const ins = insights(m);
-    const grid = h('div', 'ins-grid', null, parent);
-    ins.forEach((i) => {
-      const c = h('div', 'ins-card ' + i.tone, null, grid);
-      const top = h('div', 'ins-top', null, c);
-      h('span', 'ins-badge', i.icon, top).setAttribute('aria-hidden', 'true');
-      h('span', 'ins-label', i.label, top);
-      h('div', 'ins-value', i.value, c);
-      if (i.meter !== undefined) meter(c, i.meter, i.label);
-      if (i.detail) h('div', 'ins-detail', i.detail, c);
-    });
-    // Équilibre musculaire sur 30 jours : séries de travail par grand groupe
-    const now = GT.nowNaive();
-    const per = {};
-    MAIN_GROUPS.forEach((g) => (per[g] = 0));
-    m.sessions.filter((s) => s.start > now - 30 * DAY).forEach((s) => s.sets.forEach((x) => { if (x.type !== 'échauffement' && per[x.groupe] !== undefined) per[x.groupe]++; }));
-    const ranked = Object.entries(per).sort((a, b) => b[1] - a[1]);
-    if (ranked[0][1] > 0) {
-      const c = h('div', 'ins-card wide info', null, grid);
-      const top = h('div', 'ins-top', null, c);
-      h('span', 'ins-badge', '💪', top).setAttribute('aria-hidden', 'true');
-      h('span', 'ins-label', 'équilibre musculaire · séries de travail sur 30 jours', top);
-      const box = h('div', null, null, c);
-      const lowest = ranked[ranked.length - 1][0];
-      GT.hbars(box, { data: ranked.map(([k, v]) => ({ label: (k === lowest ? '⚠️ ' : '') + k, value: v, display: fmt(v) })), color: C().s1 });
+  /** Corps et sommeil (accueil). */
+  function bodyInsights(m) {
+    const watch = [], good = [], now = GT.nowNaive(), w = m.weights;
+    const N = m.sleep, n7 = N.filter((x) => x.jour > GT.dayStart(now) - 7 * DAY), n28 = N.filter((x) => x.jour > now - 28 * DAY), p28 = N.filter((x) => x.jour <= now - 28 * DAY && x.jour > now - 118 * DAY);
+    const l = w[w.length - 1], gs = l ? goalState(m, l.poids) : null;
+    if (gs && !gs.reached && gs.p.rythme !== null && gs.p.dir !== 0 && m.rate.value !== null) {
+      const p = gs.p, rv = m.rate.value;
+      const slow = p.dir > 0 ? rv < p.rythme * 0.4 : rv > p.rythme * 0.4, fast = p.dir > 0 ? rv > Math.max(0.5, p.rythme * 2) : rv < Math.min(-1, p.rythme * 2);
+      const v = `${GT.fmtSigned(rv, 2)} kg`;
+      if (slow) watch.push({ v, t: 'par semaine, c’est trop lent', d: `Essaie ${p.dir > 0 ? 'environ 200 kcal de plus' : 'environ 200 kcal de moins'} par jour`, go: 'poids' });
+      else if (fast) watch.push({ v, t: 'par semaine, c’est trop rapide', d: `Essaie ${p.dir > 0 ? 'environ 200 kcal de moins' : 'environ 200 kcal de plus'} par jour`, go: 'poids' });
+      else good.push({ v, t: 'par semaine, dans la cible', d: `Rythme visé : ${GT.fmtSigned(p.rythme, 2)} kg`, go: 'poids' });
     }
+    if (n7.length >= 3) {
+      const av = avgOf(n7.map((x) => x.duree)), short = n7.filter((x) => x.duree < GT.SLEEP_GOAL).length;
+      if (av >= GT.SLEEP_GOAL - 10) good.push({ v: durTxt(av), t: 'par nuit cette semaine', d: 'Objectif de 7 h 30 tenu', go: 'sommeil' });
+      else watch.push({ v: `${short} sur ${n7.length}`, t: 'nuits trop courtes', d: 'Moins de 7 h 30 sur les 7 derniers jours', go: 'sommeil' });
+    }
+    const ms = m.mesures.filter((x) => x.taille !== null);
+    if (ms.length >= 2 && m.phase) {
+      const last = ms[ms.length - 1], base = ms.find((x) => x.t >= GT.dayStart(m.phase.debut) - 7 * DAY) || ms[0], dw = last.taille - base.taille;
+      if (last !== base) (dw >= 2 ? watch : good).push({ v: `${GT.fmtSigned(dw)} cm`, t: 'de tour de taille', d: dw >= 2 ? 'La prise devient moins propre' : `Prise propre depuis le ${GT.fmtDate(base.t, 'day')}`, go: 'poids' });
+    }
+    if (n28.length >= 10 && p28.length >= 20) {
+      const a = medianOf(n28.map((x) => x.coucherMin)), b = medianOf(p28.map((x) => x.coucherMin)), d = Math.round(a - b);
+      if (d >= 15) watch.push({ v: clock(a), t: 'ton heure de coucher', d: `${d} min plus tard que les 3 mois d’avant`, go: 'sommeil' });
+      else if (d <= -15) good.push({ v: clock(a), t: 'ton heure de coucher', d: `${-d} min plus tôt que les 3 mois d’avant`, go: 'sommeil' });
+      const e = (arr, k) => { const v = arr.filter((x) => x[k]); return v.length >= 8 ? avgOf(v.map((x) => x[k])) : null; };
+      const fa = e(n28, 'fcNuit'), fb = e(p28, 'fcNuit');
+      if (fa && fb && fb - fa >= 2) good.push({ v: `${fmt(fa)} bpm`, t: 'pendant ton sommeil', d: `${fmt(fb - fa)} de moins que les 3 mois d’avant, tu récupères mieux`, go: 'sommeil' });
+      else if (fa && fb && fa - fb >= 2) watch.push({ v: `${fmt(fa)} bpm`, t: 'pendant ton sommeil', d: `${fmt(fa - fb)} de plus que les 3 mois d’avant`, go: 'sommeil' });
+      const ea = e(n28, 'energie'); if (ea && ea >= 80) good.push({ v: `${fmt(ea)} / 100`, t: 'd’énergie au réveil', d: 'Moyenne sur 4 semaines', go: 'sommeil' });
+    }
+    const nb = m.goat.badges.filter((x) => !x.done && x.goal > 1 && x.value / x.goal >= 0.8).sort((a, b) => b.value / b.goal - a.value / a.goal)[0];
+    if (nb) good.push({ v: `${fmt(Math.floor(nb.value))} sur ${fmt(nb.goal)}`, t: `pour « ${nb.name} »`, d: 'Ton prochain badge est tout proche', go: 'goat' });
+    return { watch: watch.slice(0, 3), good: good.slice(0, 3) };
+  }
+
+  /** Entraînement (onglet Séances). */
+  function sportInsights(m) {
+    const watch = [], good = [], now = GT.nowNaive(), S = m.sessions;
+    if (!S.length) return { watch, good };
+    const last = S[S.length - 1], gap = Math.round((GT.dayStart(now) - GT.dayStart(last.start)) / DAY);
+    if (gap >= 7) watch.push({ v: `${gap} jours`, t: 'sans séance', d: `Dernière : ${last.titre}` });
+    const miss = Object.keys(CAT_SHORT).map((c) => { const a = S.filter((s) => s.categorie === c && s.start > now - 180 * DAY); return { c, n: a.length, d: a.length ? Math.round((GT.dayStart(now) - GT.dayStart(a[a.length - 1].start)) / DAY) : 0 }; }).filter((x) => x.n >= 5 && x.d >= 14).sort((a, b) => b.d - a.d)[0];
+    if (miss) watch.push({ v: `${miss.d} jours`, t: `sans séance ${CAT_SHORT[miss.c] === 'Haut du corps' ? 'haut du corps' : CAT_SHORT[miss.c].toLowerCase()}`, d: 'À placer cette semaine' });
+    const recent = S.filter((s) => s.start > now - 28 * DAY).length, before = S.filter((s) => s.start > now - 365 * DAY && s.start <= now - 28 * DAY).length;
+    if (before) {
+      const rate = before / Math.max(1, (Math.min(365, (now - S[0].start) / DAY) - 28) / 7);
+      (recent / 4 >= rate * 0.9 ? good : watch).push({ v: fmt(recent / 4, 1), t: 'séances par semaine ce mois-ci', d: `Contre ${fmt(rate, 1)} le reste de l’année` });
+    }
+    const per = {}; MAIN_GROUPS.forEach((g) => (per[g] = 0));
+    S.filter((s) => s.start > now - 30 * DAY).forEach((s) => s.sets.forEach((x) => { if (x.type !== 'échauffement' && per[x.groupe] !== undefined) per[x.groupe]++; }));
+    const rk = Object.entries(per).sort((a, b) => a[1] - b[1]), hi = rk[rk.length - 1];
+    if (hi[1] >= 20 && rk[0][1] < hi[1] / 2) watch.push({ v: `${rk[0][1]} séries`, t: `de ${rk[0][0].toLowerCase()} en 30 jours`, d: `Contre ${hi[1]} pour ${hi[0] === 'Dos' ? 'le' : 'les'} ${hi[0].toLowerCase()}` });
+    const st = m.goat.streak;
+    if (st.current >= 2) good.push({ v: `${st.current} semaines`, t: 'd’affilée', d: st.current >= st.best ? 'C’est ton record' : `Ton record est de ${st.best}` });
+    const prs = m.prs.filter((p) => p.t > now - 30 * DAY);
+    if (prs.length) { const top = prs.reduce((a, b) => (b.value / b.prev > a.value / a.prev ? b : a)); good.push({ v: plural(prs.length, 'record', 'records'), t: 'en 30 jours', d: `Le plus gros : ${top.exercice}`, f: () => { state.exo = top.exercice; go('exercices'); } }); }
+    return { watch: watch.slice(0, 3), good: good.slice(0, 3) };
+  }
+
+  function insightGroups(root, { watch, good }) {
+    if (!watch.length && !good.length) return;
+    const box = h('div', 'keep', null, root);
+    [['À surveiller', watch, 'watch'], ['Ça va bien', good, 'good-group']].forEach(([title, arr, cls]) => {
+      if (!arr.length) return;
+      const g = h('section', 'keep-group ' + cls, null, box);
+      h('h3', null, title, g);
+      const ul = h('ul', null, null, g);
+      arr.forEach((i) => {
+        const act = i.f || (i.go ? () => go(i.go) : null);
+        const r = h(act ? 'button' : 'div', 'keep-row', null, h('li', null, null, ul));
+        if (act) { r.type = 'button'; r.addEventListener('click', act); }
+        h('strong', 'keep-v', i.v, r);
+        const x = h('span', 'keep-t', null, r); h('b', null, i.t, x); h('span', null, i.d, x);
+      });
+    });
+  }
+
+  function pips(parent, n, g) {
+    const p = h('span', 'pips', null, parent); p.setAttribute('role', 'img'); p.setAttribute('aria-label', `${n} sur ${g}`);
+    for (let i = 0; i < g; i++) h('i', i < n ? 'on' : '', null, p);
   }
 
   /* ---------- Fenêtre de détail d'une séance ---------- */
@@ -412,116 +423,85 @@
     if (!dlg.open) dlg.showModal();
   }
 
-  function sessionList(parent, sessions) {
-    const ul = h('ul', 'list', null, parent);
-    sessions.forEach((s) => {
-      const li = h('li', null, null, ul);
-      const b = h('button', 'list-item', null, li);
-      b.type = 'button';
-      const l = h('span', 'li-main', null, b);
-      h('strong', null, s.titre || 'Séance', l);
-      h('span', 'muted', `${GT.fmtDate(s.start, 'day')} · ${s.duree !== null ? minToH(s.duree) : '–'} · ${plural(s.series, 'série', 'séries')}`, l);
-      h('span', 'li-side', kgOrT(s.volume), b);
-      b.addEventListener('click', () => openSession(s.id));
-    });
-  }
-
   /* ---------- Vue : Accueil ---------- */
   function viewAccueil(root) {
-    const m = state.model, g = m.goat, w = m.weights, now = GT.nowNaive(), col = C();
-    backupBanner(root);
-    const top = h('div', 'grid hero-grid', null, root);
+    const m = state.model, g = m.goat, w = m.weights, now = GT.nowNaive();
+    const hero = h('section', 'peak', null, root), l = w[w.length - 1] || null, gs = l ? goalState(m, l.poids) : null;
+    const txt = h('div', 'peak-text', null, hero);
+    if (l) {
+      h('h1', null, `${fmt(l.poids, 1)} kg`, txt);
+      const p = gs && gs.p, up = p && p.dir >= 0;
+      h('p', 'peak-goal', !gs ? 'Fixe un objectif dans Données pour voir ton sommet.' : gs.reached ? 'Objectif atteint. Respect.' : `Encore ${fmt(Math.abs(gs.rest), 1)} kg ${up ? 'jusqu’au sommet' : 'à perdre'}${p.fin ? `, d’ici le ${new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(new Date(p.fin)).replace(/^1 /, '1er ')}` : ''}.`, txt);
+      h('p', 'peak-date', `Pesée ${daysAgo(l.t, now) === 'hier' ? 'd’hier' : daysAgo(l.t, now) === "aujourd'hui" ? 'du jour' : daysAgo(l.t, now)}`, txt);
+      const map = h('div', 'peak-map', null, hero);
+      const ev = m.events.filter((e) => e.fin - e.debut >= 7 * DAY && e.debut > w[0].t && e.fin < now).pop();
+      draw(GT.mountain, map, { weights: w, height: innerWidth >= 800 ? 400 : 330, note: ev ? { t: (ev.debut + ev.fin) / 2 + 3 * DAY, label: ev.titre } : null,
+        goal: gs && !gs.reached ? { x: p.fin || now + 90 * DAY, y: p.cible, label: `${fmt(p.cible, p.cible % 1 ? 1 : 0)} kg` } : null, label: `Relief de ton poids, de ${fmt(w[0].poids, 1)} à ${fmt(l.poids, 1)} kg` });
+    } else { h('h1', null, 'Au pied de la montagne', txt); h('p', 'peak-goal', 'Importe une première pesée pour commencer à grimper.', txt); }
 
-    const pc = card(top, { title: 'Poids actuel', cls: 'hero-card' });
-    if (w.length) {
-      const l = w[w.length - 1], f = w[0];
-      const hv = h('div', 'hero', null, pc);
-      h('span', 'hero-value', fmt(l.poids, 1), hv);
-      h('span', 'hero-unit', 'kg', hv);
-      h('p', 'sub', `Pesée ${daysAgo(l.t, now)} (${GT.fmtDate(l.t, 'day')}, ${GT.fmtDate(l.t, 'time')})`, pc);
-      const row = h('div', 'kv', null, pc);
-      const kv = (k, v, cls) => { const d = h('div', null, null, row); h('span', 'muted', k, d); h('strong', cls || '', v, d); };
-      const gs = goalState(m, l.poids);
-      if (gs && gs.p.depart !== null) kv('Depuis le début de la phase', GT.fmtSigned(l.poids - gs.p.depart) + ' kg');
-      else kv('Depuis le début', GT.fmtSigned(l.poids - f.poids) + ' kg');
-      const prev = [...w].reverse().find((x) => x.t <= l.t - 28 * DAY);
-      if (prev) kv('Sur 1 mois', GT.fmtSigned(l.poids - prev.poids) + ' kg');
-      kv('Graisse', l.graissePct !== null ? fmt(l.graissePct, 1) + ' %' : '–');
-      const tt = lastMeasure(m, 'taille');
-      if (tt) kv('Tour de taille', fmt(tt.taille, 1) + ' cm');
-      if (gs) {
-        const p = gs.p;
-        const og = h('div', 'goal', null, pc);
-        const lab = h('div', 'goal-label', null, og);
-        h('span', null, `${p.phase} · objectif ${fmt(p.cible, 1)} kg${p.fin ? ' le ' + GT.fmtDate(p.fin, 'day') : ''}`, lab);
-        h('strong', null, gs.reached ? 'atteint 🏆' : `encore ${GT.fmtSigned(gs.rest)} kg`, lab);
-        meter(og, gs.frac, 'Progression vers l’objectif de poids');
-        const rv = m.rate.value;
-        h('p', 'tiny muted', `${fmt(gs.frac * 100)} % du chemin depuis ${p.depart !== null ? fmt(p.depart, 1) + ' kg' : 'le début'}${p.rythme !== null ? ` · rythme visé ${GT.fmtSigned(p.rythme, 2)} kg/sem. · ton rythme ${rv !== null ? GT.fmtSigned(rv, 2) + ' kg/sem.' : 'à mesurer (pèse-toi plus souvent)'}` : ''}`, og);
-      }
-    } else h('p', 'empty', 'Aucune pesée pour l’instant.', pc);
+    // Panneaux : sommeil et niveau
+    const post = h('section', 'signs', null, root);
+    const sign = (v, t, d, tab, side) => { const b = h('button', 'sign ' + side, null, post); b.type = 'button'; h('strong', null, v, b); h('b', null, t, b); h('span', null, d, b); b.addEventListener('click', () => go(tab)); };
+    const n7 = m.sleep.filter((x) => x.jour > GT.dayStart(now) - 7 * DAY);
+    if (n7.length) { const av = avgOf(n7.map((x) => x.duree)), df = Math.round(av - GT.SLEEP_GOAL); sign(durTxt(av), 'de sommeil par nuit', Math.abs(df) < 10 ? 'Pile dans l’objectif' : `${Math.abs(df) < 60 ? Math.abs(df) + ' min' : durTxt(Math.abs(df))} ${df < 0 ? 'sous' : 'au-dessus de'} l’objectif`, 'sommeil', 'right'); } else sign('Sommeil', 'à saisir', 'Tes 7 dernières nuits', 'sommeil', 'right');
+    sign(g.level.name, `${fmt(g.xp)} XP`, g.next ? `${g.next.name} dans ${fmt(g.next.xp - g.xp)} XP` : 'Le sommet du classement', 'goat', 'left');
 
-    const lc = card(top, { title: 'Ton niveau', cls: 'hero-card level-card' });
-    levelBlock(lc, g, true);
-
-    const tiles = h('div', 'tiles', null, root);
-    const S = m.sessions;
-    const wk = GT.weekStart(now);
-    const thisWeek = S.filter((s) => s.start >= wk).length;
-    const avg12 = S.filter((s) => s.start >= wk - 12 * 7 * DAY && s.start < wk).length / 12;
-    const goalS = m.goalSessions;
-    const tw = tile(tiles, { label: 'Cette semaine', value: fmt(thisWeek), unit: goalS ? `/ ${goalS} séances` : thisWeek > 1 ? 'séances' : 'séance', note: `moyenne sur 12 semaines : ${fmt(avg12, 1)}` });
-    if (goalS) meter(tw, thisWeek / goalS, 'Séances de la semaine par rapport à l’objectif');
-    const ms = GT.monthStart(now);
-    const thisMonth = S.filter((s) => s.start >= ms);
-    tile(tiles, { label: 'Ce mois-ci', value: fmt(thisMonth.length), unit: thisMonth.length > 1 ? 'séances' : 'séance', note: `${kgOrT(thisMonth.reduce((a, s) => a + s.volume, 0))} soulevés` });
-    tile(tiles, { label: 'Série en cours', value: fmt(g.streak.current), unit: 'sem.', note: `record : ${g.streak.best} semaines d'affilée` });
-    tile(tiles, { label: 'Séances au total', value: fmt(S.length), note: S.length ? `depuis le ${GT.fmtDate(S[0].start)}` : '' });
-    tile(tiles, { label: 'Poids soulevé', value: GT.fmt(g.volume / 1000, 0), unit: 'tonnes', note: 'échauffement compris' });
-    tile(tiles, { label: "Temps d'entraînement", value: fmt(g.minutes / 60, 0), unit: 'heures', note: `${plural(g.series, 'série', 'séries')}` });
-
-    h('h2', 'section-title', 'À retenir', root);
-    insightCards(root, m);
-
-    const grid = h('div', 'grid two', null, root);
-    const yearAgo = GT.addMonths(now, -12);
-    const wpts = w.filter((x) => x.t >= yearAgo).map((x) => ({ x: x.t, y: x.poids }));
-    const ov = weightOverlay(m, yearAgo, now);
-    const wc = card(grid, {
-      title: 'Poids sur 12 mois', sub: 'kg, une mesure par pesée',
-      table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: 'Poids (kg)', num: true, get: (p) => fmt(p.y, 1) }], rows: [...wpts].reverse() }),
+    const cols = h('div', 'home-cols', null, root);
+    const todo = todos(m), tb = h('section', 'todo', null, cols);
+    h('h2', null, 'À faire', tb);
+    if (!todo.length) h('p', 'muted', 'Tout est à jour. Reviens après ta prochaine séance.', tb);
+    const ul = h('ul', null, null, tb);
+    todo.forEach((x) => {
+      const li = h('li', null, null, ul), c = h('div', null, null, li);
+      h('b', null, x.t, c); h('span', null, x.d, c);
+      if (x.pips) pips(c, ...x.pips);
+      const b = h('button', 'ghost', x.a, li); b.type = 'button'; b.setAttribute('aria-label', `${x.a} : ${x.t}`); b.addEventListener('click', x.f);
     });
-    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: wpts }], unit: 'kg', refLines: ov.refLines, paths: ov.paths, markers: ov.markers, bands: eventBands(m), xDomain: [Math.max(yearAgo, wpts.length ? wpts[0].x : yearAgo), ov.xEnd], height: 230 });
+    const ins = bodyInsights(m);
+    if (ins.watch.length || ins.good.length) { const kb = h('section', null, null, cols); h('h2', null, 'À retenir', kb); insightGroups(kb, ins); }
+  }
 
-    const weeks = [];
-    for (let i = 11; i >= 0; i--) {
-      const ws = wk - i * 7 * DAY;
-      const n = S.filter((s) => s.start >= ws && s.start < ws + 7 * DAY);
-      weeks.push({ label: `Semaine du ${GT.fmtDate(ws, 'day')}`, short: GT.fmtDate(ws, 'day').replace('.', ''), value: n.length, tip: `${plural(n.length, 'séance', 'séances')} · ${kgOrT(n.reduce((a, s) => a + s.volume, 0))}` });
-    }
-    const sc = card(grid, {
-      title: 'Séances par semaine', sub: '12 dernières semaines',
-      table: () => ({ cols: [{ label: 'Semaine', get: 'label' }, { label: 'Séances', num: true, get: 'value' }, { label: 'Détail', get: 'tip' }], rows: [...weeks].reverse() }),
-    });
-    draw(GT.columnChart, sc, { data: weeks, color: col.s1, yFmt: (v) => fmt(v), height: 230, avgLine: { y: avg12, label: 'Moyenne', fmt: (v) => fmt(v, 1) }, goalLine: goalS ? { y: goalS, label: 'Objectif' } : null });
-
-    const lists = h('div', 'grid two', null, root);
-    const lsc = card(lists, { title: 'Dernières séances' });
-    sessionList(lsc, [...S].reverse().slice(0, 6));
-    const prc = card(lists, { title: 'Derniers records', sub: '1RM estimé : la charge que tu pourrais soulever une seule fois' });
-    const ul = h('ul', 'list', null, prc);
+  /** Derniers records battus (onglet Séances). */
+  function recordList(parent, m) {
+    const ul = h('ul', 'list', null, parent);
     [...m.prs].reverse().slice(0, 6).forEach((p) => {
-      const li = h('li', null, null, ul);
-      const b = h('button', 'list-item', null, li);
-      b.type = 'button';
+      const b = h('button', 'list-item', null, h('li', null, null, ul)); b.type = 'button';
       const l = h('span', 'li-main', null, b);
       h('strong', null, p.exercice, l);
-      h('span', 'muted', `${GT.fmtDate(p.t, 'day')} · ${fmt(p.set.charge, p.set.charge % 1 ? 1 : 0)} kg × ${p.set.reps}`, l);
+      h('span', 'muted', `${GT.fmtDate(p.t, 'day')}, ${fmt(p.set.charge, p.set.charge % 1 ? 1 : 0)} kg × ${p.set.reps}`, l);
       h('span', 'li-side', `${fmt(p.value, 1)} kg`, b);
       h('span', 'li-delta good', GT.fmtSigned(p.value - p.prev) + ' kg', b);
       b.addEventListener('click', () => { state.exo = p.exercice; go('exercices'); });
     });
-    if (!m.prs.length) h('p', 'empty', 'Pas encore de record.', prc);
+    if (!m.prs.length) h('p', 'empty', 'Pas encore de record.', parent);
+  }
+
+  /** Haut de l'onglet Séances : la semaine en cours, puis ce qu'il faut retenir. */
+  function trainingNow(root, m, now) {
+    const S = m.sessions, wk = GT.weekStart(now), cur = S.filter((s) => s.start >= wk), goal = m.goalSessions || Math.max(3, cur.length);
+    const top = h('div', 'home-cols', null, root), c = h('section', 'week', null, top);
+    h('h2', null, 'Cette semaine', c);
+    h('p', 'week-n', `${cur.length} sur ${goal} séances`, c);
+    const row = h('div', 'week-slots', null, c);
+    for (let i = 0; i < Math.max(goal, cur.length); i++) {
+      const s = cur[i], b = h(s ? 'button' : 'div', 'slot' + (s ? ' on' : ''), null, row);
+      if (s) { b.type = 'button'; b.style.setProperty('--slot', `var(--series-${catSlot(s.categorie)})`); h('b', null, CAT_SHORT[s.categorie] || s.categorie.split(' / ')[0], b); h('span', null, new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'long' }).format(new Date(s.start)), b); b.addEventListener('click', () => openSession(s.id)); } else h('span', null, 'à faire', b);
+    }
+    const mo = S.filter((s) => s.start >= GT.monthStart(now)), g = m.goat;
+    h('p', 'week-more', `Ce mois-ci : ${plural(mo.length, 'séance', 'séances')} et ${kgOrT(mo.reduce((a, s) => a + s.volume, 0))} soulevés. Au total : ${plural(S.length, 'séance', 'séances')}, ${fmt(g.volume / 1000, 0)} t et ${fmt(g.minutes / 60, 0)} heures.`, c);
+    const ins = sportInsights(m);
+    if (ins.watch.length || ins.good.length) { const k = h('section', null, null, top); h('h2', null, 'À retenir', k); insightGroups(k, ins); }
+  }
+
+  /** Onglet « Plus » (téléphone) : les sections moins fréquentes et le thème. */
+  function viewPlus(root) {
+    const list = h('ul', 'more', null, root);
+    [['exercices', 'Exercices', 'Progression et records par exercice'], ['goat', 'Niveau GOAT', 'XP, niveaux et badges'], ['retro', 'Rétro', 'Ton année en chiffres'], ['donnees', 'Données', 'Importer, saisir et sauvegarder']].forEach(([k, a, d]) => {
+      const b = h('button', null, null, h('li', null, null, list)); b.type = 'button'; h('b', null, a, b); h('span', null, d, b); b.addEventListener('click', () => go(k));
+    });
+    const dark = getComputedStyle(document.documentElement).colorScheme.includes('dark');
+    const b = h('button', null, null, h('li', null, null, list)); b.type = 'button'; h('b', null, dark ? 'Passer en thème clair' : 'Passer en thème sombre', b); h('span', null, 'Suit ton téléphone tant que tu n’as pas choisi', b);
+    b.addEventListener('click', () => document.getElementById('theme-btn').click());
   }
 
   function levelBlock(parent, g, compact) {
@@ -684,6 +664,7 @@
   /* ---------- Vue : Séances ---------- */
   function viewSeances(root) {
     const m = state.model, now = GT.nowNaive(), col = C();
+    if (m.sessions.length) { trainingNow(root, m, now); h('h2', 'section-title', 'Tes séances en détail', root); }
     const filters = h('div', 'filters', null, root);
     segmented(filters, RANGES, state.seancesRange, (k) => { state.seancesRange = k; state.sessionsShown = 30; render(); }, 'Période');
     const cats = [...new Set(m.sessions.map((s) => s.categorie))].sort();
@@ -772,6 +753,8 @@
     const gc = card(root, { title: 'Groupes musculaires', sub: `séries de travail (hors échauffement) · ${fmt(weeks > 0 ? totalSets / weeks : 0, 0)} par semaine en moyenne`, table: () => ({ cols: [{ label: 'Groupe', get: 'label' }, { label: 'Séries', num: true, get: 'value' }, { label: 'Par semaine', num: true, get: (d) => fmt(d.value / weeks, 1) }], rows: grpData }) });
     draw(GT.hbars, gc, { data: grpData, color: col.s1, big: true, columns: true });
 
+    const rcb = card(root, { title: 'Derniers records', sub: '1RM estimé : la charge que tu pourrais soulever une seule fois' });
+    recordList(rcb, m);
     const lc = card(root, { title: 'Historique des séances', sub: 'clique sur une séance pour voir le détail des exercices' });
     const rows = [...S].reverse();
     GT.table(lc, [
@@ -1151,7 +1134,7 @@
     });
     h('div', 'retro-big', favDays.join(' & '), dc);
     const dcol = h('div', null, null, dc);
-    draw(GT.columnChart, dcol, { data: names.map((n, i) => ({ label: n, short: n.slice(0, 3), value: dow[i], tip: plural(dow[i], 'séance', 'séances'), color: dow[i] === top ? css('--gold') : col.s1 })), yFmt: (v) => fmt(v), height: 200, labelEvery: 1, capLabels: true });
+    draw(GT.columnChart, dcol, { data: names.map((n, i) => ({ label: n, short: n.slice(0, 3), value: dow[i], tip: plural(dow[i], 'séance', 'séances'), color: dow[i] === top ? css('--sign-bar') : col.s1 })), yFmt: (v) => fmt(v), height: 200, labelEvery: 1, capLabels: true });
 
     // 3. Les muscles qui ont porté la charge (séries de travail)
     const AX = [['Dos', ['Dos']], ['Torse', ['Pectoraux']], ['Tronc', ['Abdos / gainage']], ['Épaules', ['Épaules']], ['Bras', ['Biceps', 'Triceps', 'Avant-bras / prise']], ['Jambes', ['Jambes']]];
@@ -1243,7 +1226,7 @@
       title: 'Mois par mois', sub: `ton mois le plus actif : ${mName(bestM.i)} (${plural(bestM.n, 'séance', 'séances')})`,
       table: () => ({ cols: [{ label: 'Mois', get: (x) => mName(x.i) }, { label: 'Séances', num: true, get: 'n' }, { label: 'Volume (t)', num: true, get: (x) => fmt(x.vol / 1000, 1) }], rows: months }),
     });
-    draw(GT.columnChart, yc, { data: months.map((x) => ({ label: mName(x.i), short: GT.fmtDate(Date.UTC(y, x.i, 1), 'month').split(' ')[0].replace('.', ''), value: x.n, tip: `${plural(x.n, 'séance', 'séances')} · ${kgOrT(x.vol)}`, color: x.i === bestM.i ? css('--gold') : col.s1 })), yFmt: (v) => fmt(v), height: 230, capLabels: true });
+    draw(GT.columnChart, yc, { data: months.map((x) => ({ label: mName(x.i), short: GT.fmtDate(Date.UTC(y, x.i, 1), 'month').split(' ')[0].replace('.', ''), value: x.n, tip: `${plural(x.n, 'séance', 'séances')} · ${kgOrT(x.vol)}`, color: x.i === bestM.i ? css('--sign-bar') : col.s1 })), yFmt: (v) => fmt(v), height: 230, capLabels: true });
     retroSleep(root, m, y);
     eventsCard(root, m.events.filter((e) => yearOf(e.debut) === y || yearOf(e.fin) === y), `Ce qui a marqué ${y}`, 'tes événements de l’année');
   }
@@ -1281,18 +1264,6 @@
     await GT.save(state.base, state.meta);
   }
 
-  function backupBanner(root) {
-    if (!state.base) return;
-    const b = backupState();
-    if (!b.pending) return;
-    const late = b.age === null || b.age >= 7;
-    const el = h('div', 'banner' + (late ? ' warn' : ''), null, root);
-    h('span', null, late ? '💾' : '📝', el).setAttribute('aria-hidden', 'true');
-    h('span', 'banner-text', b.at ? `Modifications non sauvegardées (dernière sauvegarde il y a ${b.age} j).` : 'Aucune sauvegarde Excel pour l’instant.', el);
-    const btn = h('button', 'primary small', 'Sauvegarder', el);
-    btn.type = 'button';
-    btn.addEventListener('click', () => go('donnees'));
-  }
 
   /** Rétrospective : les nuits de l'année (seulement celles qui sont mesurées ou saisies). */
   function retroSleep(root, m, y) {
@@ -1321,7 +1292,7 @@
     const solid = months.filter((x) => x.n >= 10), best = solid.length ? solid.reduce((a, b) => (b.d > a.d ? b : a)) : null;
     const mName = (i) => GT.fmtDate(Date.UTC(y, i, 1), 'monthLong').split(' ')[0];
     const mc = card(g, { title: 'Ton sommeil mois par mois', sub: best ? `durée moyenne · ton meilleur mois : ${mName(best.i)} (${hmDur(best.d)})` : 'durée moyenne', table: () => ({ cols: [{ label: 'Mois', get: (x) => mName(x.i) }, { label: 'Nuits', num: true, get: 'n' }, { label: 'Durée moyenne', num: true, get: (x) => (x.n ? hmDur(x.d) : '') }, { label: 'Coucher', num: true, get: (x) => (x.n ? clock(x.c) : '') }], rows: months }) });
-    draw(GT.columnChart, mc, { data: months.map((x) => ({ label: mName(x.i), short: GT.fmtDate(Date.UTC(y, x.i, 1), 'month').split(' ')[0].replace('.', ''), value: x.d / 60, tip: x.n ? `${hmDur(x.d)} · ${plural(x.n, 'nuit', 'nuits')}` : 'aucune nuit', color: best && x.i === best.i ? css('--gold') : col.s1 })), yFmt: (v) => fmt(v, v % 1 ? 1 : 0) + ' h', height: 230, goalLine: { y: GOAL / 60, label: 'Objectif', fmt: () => '7 h 30' } });
+    draw(GT.columnChart, mc, { data: months.map((x) => ({ label: mName(x.i), short: GT.fmtDate(Date.UTC(y, x.i, 1), 'month').split(' ')[0].replace('.', ''), value: x.d / 60, tip: x.n ? `${hmDur(x.d)} · ${plural(x.n, 'nuit', 'nuits')}` : 'aucune nuit', color: best && x.i === best.i ? css('--sign-bar') : col.s1 })), yFmt: (v) => fmt(v, v % 1 ? 1 : 0) + ' h', height: 230, goalLine: { y: GOAL / 60, label: 'Objectif', fmt: () => '7 h 30' } });
 
     const nc = card(g, { title: 'Nuits marquantes', sub: 'les extrêmes de l’année', expand: false });
     const box = h('div', 'retro-moments two', null, nc);
@@ -1488,6 +1459,7 @@
   /* ---------- Saisie rapide : mensurations, événements, objectifs ---------- */
   function quickEntry(root) {
     const qc = card(root, { title: 'Saisie rapide', sub: 'Ce qui ne vient ni de Hevy ni de la balance.', expand: false });
+    qc.parentElement.id = 'saisie';
     const tabs = [['sommeil', 'Sommeil'], ['mesure', 'Mensurations'], ['event', 'Événement'], ['phase', 'Objectif']];
     state.entryTab = state.entryTab || 'sommeil';
     segmented(qc, tabs, state.entryTab, (k) => { state.entryTab = k; render(); }, 'Type de saisie');
@@ -1670,7 +1642,7 @@
   }
 
   /* ---------- Navigation ---------- */
-  const VIEWS = { accueil: viewAccueil, poids: viewPoids, seances: viewSeances, exercices: viewExercices, sommeil: viewSommeil, retro: viewRetro, goat: viewGoat, donnees: viewDonnees };
+  const VIEWS = { accueil: viewAccueil, poids: viewPoids, seances: viewSeances, exercices: viewExercices, sommeil: viewSommeil, retro: viewRetro, goat: viewGoat, donnees: viewDonnees, plus: viewPlus };
 
   function go(tab) {
     state.tab = tab;
@@ -1698,6 +1670,19 @@
         b.addEventListener('click', () => go(k));
       });
     }
+    // Barre du bas (téléphone)
+    const bot = document.getElementById('bottom');
+    bot.replaceChildren(); bot.hidden = !state.model;
+    if (state.model) BOTTOM.forEach(([k, l, d]) => {
+      const on = k === state.tab || (k === 'plus' && !BOTTOM.some((x) => x[0] === state.tab));
+      const b = h('button', on ? 'on' : '', null, bot); b.type = 'button';
+      if (on) b.setAttribute('aria-current', 'page');
+      const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+      const q = document.createElementNS('http://www.w3.org/2000/svg', 'path'); q.setAttribute('d', d); s.appendChild(q); b.appendChild(s);
+      h('span', null, l, b); b.addEventListener('click', () => go(k));
+    });
+    document.body.dataset.tab = state.model ? state.tab : 'accueil-vide';
+    document.getElementById('page-title').textContent = state.tab === 'plus' ? 'Plus' : (TABS.find((x) => x[0] === state.tab) || ['', ''])[1];
     const cur = nav.querySelector('.tab.on');
     if (cur && nav.scrollWidth > nav.clientWidth) cur.scrollIntoView({ block: 'nearest', inline: 'center' });
     const title = TABS.find((t) => t[0] === state.tab);

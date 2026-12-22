@@ -19,7 +19,7 @@ GOATrack s'installe comme une app : ouvre son adresse dans Chrome, menu ⋮ → 
 - **Sommeil** : une fois par semaine, onglet Données → Saisie rapide → Sommeil : recopie l'heure de coucher, l'heure de lever et le score de tes 7 dernières nuits (écran Sommeil de Samsung Health). L'onglet Sommeil montre la durée, les horaires, la régularité et le lien avec tes séances.
 - **Historique du sommeil** : export Samsung Health (Réglages → Télécharger les données personnelles), puis « Choisir les exports » avec les trois fichiers `…shealth.sleep…`, `…sleep_stage…` et `…vitality_score…`. Seules les nuits mesurées par la montre sont ajoutées, une par jour de réveil ; les heures saisies à la main sont conservées.
 - **Saisie rapide** (onglet Données) : mensurations, événements, objectifs. Fréquence cardiaque et ressenti : dans la fiche de chaque séance.
-- **Sauvegarde** : onglet Données → « Envoyer vers Drive » (ou « Télécharger le fichier »). Un rappel s'affiche sur l'accueil quand des modifications ne sont pas sauvegardées.
+- **Sauvegarde** : onglet Données → « Envoyer vers Drive » (ou « Télécharger le fichier »). Un rappel s'affiche dans « À faire » sur l'accueil quand des modifications ne sont pas sauvegardées.
 
 Les données restent dans le navigateur du téléphone (IndexedDB). Elles disparaissent si tu effaces les données du navigateur ou changes de téléphone : la sauvegarde Excel sert à les retrouver, sur téléphone comme sur PC.
 
@@ -46,7 +46,7 @@ Dépendances : Python 3 avec `openpyxl` et `xlrd` (installées automatiquement p
 
 ## Onglets
 
-- **Accueil** : poids actuel, progression vers l'objectif, niveau GOAT, chiffres clés, points à retenir, dernières séances et derniers records.
+- **Accueil** : poids du jour sur sa montagne (le relief est la courbe de poids, le drapeau est l'objectif), sommeil, niveau GOAT, « À faire » (ce qui reste à saisir ou importer) et « À retenir » (à surveiller, puis ce qui va bien).
 - **Poids** : courbe de poids, plus bas et plus haut, composition corporelle (graisse, masse maigre, muscle, eau, métabolisme…) et toutes les pesées.
 - **Séances** : calendrier, fréquence, volume, types de séance, groupes musculaires, jours d'entraînement et historique détaillé.
 - **Exercices** : progression par exercice (1RM estimé et charge max) et tableau de tous les records.
