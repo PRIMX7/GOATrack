@@ -1244,6 +1244,7 @@
       table: () => ({ cols: [{ label: 'Mois', get: (x) => mName(x.i) }, { label: 'Séances', num: true, get: 'n' }, { label: 'Volume (t)', num: true, get: (x) => fmt(x.vol / 1000, 1) }], rows: months }),
     });
     draw(GT.columnChart, yc, { data: months.map((x) => ({ label: mName(x.i), short: GT.fmtDate(Date.UTC(y, x.i, 1), 'month').split(' ')[0].replace('.', ''), value: x.n, tip: `${plural(x.n, 'séance', 'séances')} · ${kgOrT(x.vol)}`, color: x.i === bestM.i ? css('--gold') : col.s1 })), yFmt: (v) => fmt(v), height: 230, capLabels: true });
+    retroSleep(root, m, y);
     eventsCard(root, m.events.filter((e) => yearOf(e.debut) === y || yearOf(e.fin) === y), `Ce qui a marqué ${y}`, 'tes événements de l’année');
   }
 
@@ -1291,6 +1292,54 @@
     const btn = h('button', 'primary small', 'Sauvegarder', el);
     btn.type = 'button';
     btn.addEventListener('click', () => go('donnees'));
+  }
+
+  /** Rétrospective : les nuits de l'année (seulement celles qui sont mesurées ou saisies). */
+  function retroSleep(root, m, y) {
+    const N = m.sleep.filter((x) => yearOf(x.jour) === y), P = m.sleep.filter((x) => yearOf(x.jour) === y - 1);
+    if (N.length < 7) return;
+    const col = C(), GOAL = GT.SLEEP_GOAL;
+    const mean = (arr) => arr.reduce((a, v) => a + v, 0) / arr.length;
+    const dur = (arr) => mean(arr.map((x) => x.duree)), okP = (arr) => (arr.filter((x) => x.duree >= GOAL).length / arr.length) * 100, bed = (arr) => medianOf(arr.map((x) => x.coucherMin));
+    const cmp = P.length >= 150; // comparaison seulement si l'année d'avant est assez complète
+    const mins = (d) => `${d >= 0 ? '+' : '−'}${Math.round(Math.abs(d))} min vs ${y - 1}`;
+    h('h2', 'section-title', `Tes nuits en ${y}`, root);
+    h('p', 'section-sub', `Sur ${plural(N.length, 'nuit enregistrée', 'nuits enregistrées')} : les nuits sans montre ne comptent pas.`, root);
+    const tiles = h('div', 'tiles', null, root);
+    tile(tiles, { label: 'Nuit moyenne', value: hmDur(dur(N)), delta: cmp ? mins(dur(N) - dur(P)) : null, good: Math.abs(dur(N) - (cmp ? dur(P) : dur(N))) < 1 ? null : dur(N) > dur(P) });
+    tile(tiles, { label: 'Temps passé au lit', value: fmt((dur(N) * N.length) / 1440, 0), unit: 'jours', note: `${fmt((dur(N) * N.length) / 60, 0)} heures` });
+    tile(tiles, { label: 'Nuits à l’objectif', value: `${fmt(okP(N))} %`, note: `${N.filter((x) => x.duree >= GOAL).length} nuits d’au moins 7 h 30${cmp ? ` · ${fmt(okP(P))} % en ${y - 1}` : ''}` });
+    tile(tiles, { label: 'Heure de coucher', value: clock(bed(N)), note: `médiane${cmp ? ` · ${clock(bed(P))} en ${y - 1}` : ''}` });
+    const isWe = (x) => { const d = new Date(x.jour).getUTCDay(); return d === 0 || d === 6; };
+    const we = N.filter(isWe), wd = N.filter((x) => !isWe(x));
+    if (we.length && wd.length) tile(tiles, { label: 'Coucher le week-end', value: clock(bed(we)), note: `contre ${clock(bed(wd))} en semaine` });
+    const sc = N.filter((x) => x.score !== null && x.score !== undefined);
+    if (sc.length) tile(tiles, { label: 'Score moyen', value: fmt(mean(sc.map((x) => x.score))), note: `sur ${plural(sc.length, 'nuit', 'nuits')}` });
+
+    const g = h('div', 'grid two', null, root);
+    const months = Array.from({ length: 12 }, (_, i) => { const a = N.filter((x) => new Date(x.jour).getUTCMonth() === i); return { i, n: a.length, d: a.length ? dur(a) : 0, c: a.length ? bed(a) : null }; });
+    const solid = months.filter((x) => x.n >= 10), best = solid.length ? solid.reduce((a, b) => (b.d > a.d ? b : a)) : null;
+    const mName = (i) => GT.fmtDate(Date.UTC(y, i, 1), 'monthLong').split(' ')[0];
+    const mc = card(g, { title: 'Ton sommeil mois par mois', sub: best ? `durée moyenne · ton meilleur mois : ${mName(best.i)} (${hmDur(best.d)})` : 'durée moyenne', table: () => ({ cols: [{ label: 'Mois', get: (x) => mName(x.i) }, { label: 'Nuits', num: true, get: 'n' }, { label: 'Durée moyenne', num: true, get: (x) => (x.n ? hmDur(x.d) : '') }, { label: 'Coucher', num: true, get: (x) => (x.n ? clock(x.c) : '') }], rows: months }) });
+    draw(GT.columnChart, mc, { data: months.map((x) => ({ label: mName(x.i), short: GT.fmtDate(Date.UTC(y, x.i, 1), 'month').split(' ')[0].replace('.', ''), value: x.d / 60, tip: x.n ? `${hmDur(x.d)} · ${plural(x.n, 'nuit', 'nuits')}` : 'aucune nuit', color: best && x.i === best.i ? css('--gold') : col.s1 })), yFmt: (v) => fmt(v, v % 1 ? 1 : 0) + ' h', height: 230, goalLine: { y: GOAL / 60, label: 'Objectif', fmt: () => '7 h 30' } });
+
+    const nc = card(g, { title: 'Nuits marquantes', sub: 'les extrêmes de l’année', expand: false });
+    const box = h('div', 'retro-moments two', null, nc);
+    const night = (icon, label, value, x) => {
+      const b = h('div', 'retro-moment static', null, box);
+      h('span', 'retro-moment-icon', icon, b).setAttribute('aria-hidden', 'true');
+      h('span', 'retro-lab', label, b);
+      h('strong', 'retro-moment-val', value, b);
+      h('span', 'muted small', `${GT.fmtDate(x.jour - DAY, 'day')} → ${GT.fmtDate(x.jour, 'day')} · ${clock(x.coucherMin)} – ${clock(x.leverMin)}`, b);
+    };
+    const pick = (arr, k, max = true) => arr.reduce((a, b) => ((max ? b[k] > a[k] : b[k] < a[k]) ? b : a));
+    // Nuit la plus courte : sans celles où la montre a perdu le suivi (trou de plus de 90 min)
+    const whole = N.filter((x) => (x.fin - x.debut) / 60000 - x.duree <= 90);
+    const long = pick(N, 'duree'), short = pick(whole.length ? whole : N, 'duree', false);
+    night('🛌', 'La plus longue', hmDur(long.duree), long);
+    night('🥱', 'La plus courte', hmDur(short.duree), short);
+    if (sc.length) { const s = pick(sc, 'score'); night('😴', 'Le meilleur score', `${fmt(s.score)} / 100`, s); }
+    const en = N.filter((x) => x.energie); if (en.length) { const s = pick(en, 'energie'); night('⚡', 'Le plus d’énergie au réveil', `${fmt(s.energie)} / 100`, s); }
   }
 
   /* ---------- Vue : Données ---------- */
