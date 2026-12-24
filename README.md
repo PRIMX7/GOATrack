@@ -52,7 +52,7 @@ Dépendances : Python 3 avec `openpyxl` et `xlrd` (installées automatiquement p
 - **Séances** : semaine en cours, barres par type de séance (chaque type a sa couleur et sert de filtre), calendrier ou muscles, dernières séances.
 - **Exercices** : un graphique par exercice (1RM estimé, charge max, reps, poids soulevé), comparaison avec le poids, derniers records et liste filtrable par muscle.
 - **Niveau GOAT** : XP, niveaux et badges.
-- **Données** : import du fichier et effacement des données du navigateur.
+- **Données** : une carte « Ajouter » (poids, sommeil, séance, mensurations, événement, objectif), avec le minimum visible et toutes les mesures en option ; import de fichiers ; sauvegarde Excel.
 
 ## Calculs
 

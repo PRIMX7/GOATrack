@@ -164,7 +164,8 @@
     'Poids de l’eau(Kg)': 'eauKg', "Poids de l'eau(Kg)": 'eauKg', 'Métabolisme': 'metab', 'Os(Kg)': 'os', 'Pourcentage de masse musculaire squelettique': 'msqPct',
     'Poids de la masse musculaire squelettique(Kg)': 'msqKg', 'Âge métabolique': 'ageMetab', 'Poids sans graisse(Kg)': 'maigre', 'Graisse viscérale': 'visc',
   };
-  const EMPTY_W = { poids: null, imc: null, obesite: null, graissePct: null, graisseKg: null, maigre: null, musclePct: null, muscleKg: null, msqPct: null, msqKg: null, eauPct: null, eauKg: null, prot: null, os: null, metab: null, ageMetab: null, objectif: null, ecart: null, age: null, taille: null, visc: null };
+  const EMPTY_W = { poids: null, imc: null, obesite: null, graissePct: null, graisseKg: null, maigre: null, musclePct: null, muscleKg: null, msqPct: null, msqKg: null, eauPct: null, eauKg: null, prot: null, os: null, metab: null, ageMetab: null, objectif: null, ecart: null, age: null, taille: null, visc: null, source: null };
+  GT.EMPTY_WEIGHT = EMPTY_W;
 
   /** Ajoute les pesées absentes (même date et heure) d'un export de balance déjà lu. Renvoie { added: [pesées] }. */
   GT.mergeBalance = function (base, rows) {
@@ -190,11 +191,20 @@
       });
       if (w.poids !== null) list.push(w);
     });
-    const known = new Set(base.weights.map((w) => Math.floor(w.t / 60000)));
-    const added = list.filter((w) => !known.has(Math.floor(w.t / 60000)));
+    const min = (w) => Math.floor(w.t / 60000), known = new Set(base.weights.filter((w) => w.source !== 'saisie').map(min));
+    // Pesée tapée à la main puis retrouvée dans l'export (même jour, même poids) : complétée, pas doublée
+    const manual = new Set(base.weights.filter((w) => w.source === 'saisie')), dayW = (w) => Math.floor(w.t / DAY);
+    const fresh = list.filter((w) => !known.has(min(w))), added = []; let completed = 0;
+    fresh.forEach((w) => {
+      const c = [...manual].filter((m) => dayW(m) === dayW(w) && Math.abs(m.poids - w.poids) < 0.11).sort((a, b) => Math.abs(a.t - w.t) - Math.abs(b.t - w.t))[0] || [...manual].find((m) => min(m) === min(w));
+      if (!c) { added.push(w); return; }
+      manual.delete(c); completed++;
+      Object.keys(w).forEach((k) => { if (w[k] !== null) c[k] = w[k]; });
+      c.source = null;
+    });
     base.weights.push(...added);
     base.weights.sort((a, b) => a.t - b.t);
-    return { added: added.sort((a, b) => a.t - b.t) };
+    return { added: added.sort((a, b) => a.t - b.t), completed };
   };
 
   /* ---------- Samsung Health : sommeil (export « Télécharger les données personnelles ») ----------
@@ -272,7 +282,7 @@
         const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(r.day_time || ''), x = m && byDay.get(Date.UTC(+m[1], m[2] - 1, +m[3]));
         if (!x) return;
         const v = (k) => { const q = n(r[k]); return q === null || q <= 0 ? null : Math.round(q); };
-        x.energie = v('total_score'); x.fcNuit = v('shr_value'); x.vfc = v('shrv_value'); touched.add(x);
+        [['energie', 'total_score'], ['fcNuit', 'shr_value'], ['vfc', 'shrv_value']].forEach(([a, b]) => { const q = v(b); if (q !== null || x[a] === undefined) x[a] = q; }); touched.add(x);
       });
     }
     return { added, updated: touched.size, kinds: Object.keys(files), ignored };
@@ -292,12 +302,12 @@
     const sheets = [
       { name: 'Lisez-moi', columns: [C('GOATrack — sauvegarde', 110)], rows: [
         [`Sauvegarde générée par l'app GOATrack le ${new Date().toLocaleString('fr-FR')}.`],
-        ["Pour restaurer : dans l'app, onglet Données, « Restaurer depuis un fichier Excel »."],
+        ["Pour restaurer : dans l'app, onglet Données, « Restaurer une sauvegarde »."],
         ["Les colonnes calculées (durée, totaux, volume, 1RM estimé) sont des valeurs : l'app les recalcule elle-même à partir des saisies."],
         ['Tu peux modifier ce fichier sur PC (objectifs, mensurations, événements, groupes des exercices…) puis le réimporter dans l’app.'],
       ] },
-      { name: 'Poids', columns: [C('Date', 12, 'date'), C('Heure', 8, 'time'), C('Poids (kg)', 10), C('IMC', 8), C("Degré d'obésité (%)", 11), C('Graisse (%)', 10), C('Graisse (kg)', 10), C('Masse maigre (kg)', 11), C('Muscle (%)', 10), C('Muscle (kg)', 10), C('Muscle squelettique (%)', 12), C('Muscle squelettique (kg)', 12), C('Eau (%)', 9), C('Eau (kg)', 9), C('Protéines (%)', 10), C('Os (kg)', 8), C('Métabolisme (kcal)', 12), C('Âge métabolique', 11), C('Objectif (kg)', 10), C("Écart à l'objectif (kg)", 11), C('Âge', 6), C('Taille (cm)', 8), C('Graisse viscérale', 10)],
-        rows: base.weights.map((w) => [dayOf(w.t), w.t - dayOf(w.t), w.poids, w.imc, w.obesite, w.graissePct, w.graisseKg, w.maigre, w.musclePct, w.muscleKg, w.msqPct, w.msqKg, w.eauPct, w.eauKg, w.prot, w.os, w.metab, w.ageMetab, w.objectif, w.ecart, w.age, w.taille, w.visc]) },
+      { name: 'Poids', columns: [C('Date', 12, 'date'), C('Heure', 8, 'time'), C('Poids (kg)', 10), C('IMC', 8), C("Degré d'obésité (%)", 11), C('Graisse (%)', 10), C('Graisse (kg)', 10), C('Masse maigre (kg)', 11), C('Muscle (%)', 10), C('Muscle (kg)', 10), C('Muscle squelettique (%)', 12), C('Muscle squelettique (kg)', 12), C('Eau (%)', 9), C('Eau (kg)', 9), C('Protéines (%)', 10), C('Os (kg)', 8), C('Métabolisme (kcal)', 12), C('Âge métabolique', 11), C('Objectif (kg)', 10), C("Écart à l'objectif (kg)", 11), C('Âge', 6), C('Taille (cm)', 8), C('Graisse viscérale', 10), C('Source', 10)],
+        rows: base.weights.map((w) => [dayOf(w.t), w.t - dayOf(w.t), w.poids, w.imc, w.obesite, w.graissePct, w.graisseKg, w.maigre, w.musclePct, w.muscleKg, w.msqPct, w.msqKg, w.eauPct, w.eauKg, w.prot, w.os, w.metab, w.ageMetab, w.objectif, w.ecart, w.age, w.taille, w.visc, w.source || 'balance']) },
       { name: 'Séances', columns: [C('ID séance', 8), C('Début', 16, 'datetime'), C('Fin', 16, 'datetime'), C('Durée (min)', 9), C('Titre', 34), C('Catégorie', 30), C('Description', 36), C('Ressenti (1-5)', 9), C('Nb exercices', 9), C('Séries (total)', 9), C('Séries de travail', 9), C("Séries à l'échec", 9), C('Reps (total)', 9), C('Volume (kg)', 10), C('FC moyenne (bpm)', 10)],
         rows: base.sessions.map((s) => { const p = per.get(s.id) || {}; return [s.id, s.start, s.end, s.end && s.end > s.start ? Math.round((s.end - s.start) / 60000) : null, s.titre, s.categorie, s.description, s.ressenti, p.exercices, p.series, p.travail, p.echec, p.reps, p.volume !== undefined ? Math.round(p.volume * 10) / 10 : null, s.fc]; }) },
       { name: 'Séries', columns: [C('ID séance', 8), C('Début séance', 16, 'datetime'), C('Exercice', 38), C("Exercice (nom d'origine)", 38), C('Groupe musculaire', 18), C('N° série', 7), C('Type de série', 13), C('Charge (kg)', 9), C('Reps', 7), C('Distance (km)', 9), C('Durée (s)', 8), C('RPE (1-10)', 8), C('Volume (kg)', 9), C('1RM estimé (kg)', 10), C('Note exercice', 40)],

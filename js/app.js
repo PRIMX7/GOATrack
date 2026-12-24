@@ -240,16 +240,16 @@
   const durTxt = (min) => `${Math.floor(Math.round(min) / 60)} h ${String(Math.round(min) % 60).padStart(2, '0')}`;
   const CAT_SHORT = { 'Push (Pecs / Épaules / Triceps)': 'Push', 'Pull (Dos / Biceps)': 'Pull', Jambes: 'Jambes', 'Haut du corps / Super set': 'Haut du corps' };
   function openEntry(tab) {
-    state.entryTab = tab; state.sleepOffset = 0; go('donnees');
+    state.entryTab = tab; state.sleepOffset = 0; state.nightDay = null; state.editW = null; go('donnees');
     const el = document.getElementById('saisie'); if (el) el.scrollIntoView({ block: 'start' });
   }
 
   function todos(m) {
     const now = GT.nowNaive(), today = GT.dayStart(now), wk = GT.weekStart(now), out = [];
     const done = m.sessions.filter((s) => s.start >= wk).length;
-    if (m.goalSessions && done < m.goalSessions) out.push({ t: 'Séances de la semaine', d: done ? 'Colle le texte Hevy après chaque séance' : 'Déjà commencé ? Colle le texte Hevy', pips: [done, m.goalSessions], a: 'Ajouter', f: () => { go('donnees'); const el = document.getElementById('hevy-text'); if (el) el.closest('form').scrollIntoView({ block: 'center' }); } });
+    if (m.goalSessions && done < m.goalSessions) out.push({ t: 'Séances de la semaine', d: done ? 'Colle le texte Hevy après chaque séance' : 'Déjà commencé ? Colle le texte Hevy', pips: [done, m.goalSessions], a: 'Ajouter', f: () => openEntry('seance') });
     const we = m.weights.filter((x) => x.t >= wk).length;
-    if (we < 3) out.push({ t: 'Pesées de la semaine', d: 'Le matin à jeun, pour mesurer ton rythme', pips: [we, 3], a: 'Importer', f: () => go('donnees') });
+    if (we < 3) out.push({ t: 'Pesées de la semaine', d: 'Le matin à jeun, pour mesurer ton rythme', pips: [we, 3], a: 'Saisir', f: () => openEntry('poids') });
     const tt = lastMeasure(m, 'taille'), td = tt ? Math.round((today - GT.dayStart(tt.t)) / DAY) : null;
     if (td === null || td >= 7) out.push({ t: 'Tour de taille', d: td === null ? 'Une première mesure pour suivre ta prise' : `Dernière mesure il y a ${td} jours`, a: 'Saisir', f: () => openEntry('mesure') });
     const ln = m.sleep[m.sleep.length - 1], sd = ln ? Math.round((today - ln.jour) / DAY) : null;
@@ -504,6 +504,7 @@
     const m = state.model, now = GT.nowNaive();
     const filters = h('div', 'filters', null, root);
     segmented(filters, RANGES, state.poidsRange, (k) => { state.poidsRange = k; render(); }, 'Période');
+    const addW = h('button', 'ghost', '+ Ajouter une pesée', filters); addW.type = 'button'; addW.addEventListener('click', () => openEntry('poids'));
     const from = rangeStart(state.poidsRange, now);
     const w = m.weights.filter((x) => x.t >= from);
     if (!w.length) h('p', 'empty card', 'Aucune pesée sur cette période.', root);
@@ -891,7 +892,7 @@
       const c = card(root, { title: 'Pas encore de nuit enregistrée', expand: false });
       h('p', null, 'Une fois par semaine, recopie tes 7 dernières nuits depuis l’écran Sommeil de Samsung Health : heure de coucher, heure de lever et score. Ça prend environ une minute.', c);
       const b = h('button', 'primary', 'Saisir ma semaine de sommeil', c); b.type = 'button';
-      b.addEventListener('click', () => { state.entryTab = 'sommeil'; state.sleepOffset = 0; go('donnees'); });
+      b.addEventListener('click', () => openEntry('sommeil'));
       return;
     }
     const filters = h('div', 'filters', null, root);
@@ -899,7 +900,7 @@
     state.sleepRange = state.sleepRange || '1m';
     segmented(filters, SR, state.sleepRange, (k) => { state.sleepRange = k; render(); }, 'Période');
     const addB = h('button', 'ghost', '+ Saisir des nuits', filters); addB.type = 'button';
-    addB.addEventListener('click', () => { state.entryTab = 'sommeil'; state.sleepOffset = 0; go('donnees'); });
+    addB.addEventListener('click', () => openEntry('sommeil'));
     const r = SR.find((x) => x[0] === state.sleepRange);
     const from = r[2] ? GT.addMonths(now, -r[2]) : -Infinity;
     const N = all.filter((x) => x.jour >= from);
@@ -1083,23 +1084,15 @@
     const m = state.model, meta = state.meta || {};
     if (!m) { viewWelcome(root); return; }
 
-    // 1. Nouveaux exports
-    const ic = card(root, { title: 'Ajouter mes nouveaux exports', sub: 'En fichier ou en texte : seul ce qui manque est ajouté.', expand: false });
-    exportsZone(ic);
-    const help = h('details', 'help', null, ic);
-    h('summary', null, 'Comment exporter depuis le téléphone ?', help);
-    const ul = h('ul', 'rules', null, help);
-    h('li', null, 'Hevy : Profil → Réglages (⚙️) → Exporter et importer des données → Exporter les entraînements. Enregistre le fichier, puis choisis-le ici.', ul);
-    h('li', null, 'Balance : dans l’app de la balance, exporte tes mesures (fichier okok-…-weight.xls), puis choisis-le ici.', ul);
-    h('li', null, 'Sommeil Samsung Health (facultatif, l’export est long) : Réglages → Télécharger les données personnelles, puis choisis ensemble les fichiers …shealth.sleep…, …sleep_stage… et …vitality_score… du dossier Download/Samsung Health.', ul);
-    h('li', null, 'Tu peux choisir plusieurs fichiers en même temps.', ul);
+    // 1. Tout ce qui s'ajoute : à la main, en texte ou en fichier
+    quickEntry(root);
 
     // 2. Sauvegarde
     const bs = backupState();
-    const sc = card(root, { title: 'Sauvegarde Excel', sub: 'Une copie complète de tes données, à ranger dans Google Drive pour la retrouver sur PC.', expand: false });
+    const sc = card(root, { title: 'Sauvegarde Excel', expand: false });
     const st = h('p', 'backup-status ' + (bs.pending ? (bs.age === null || bs.age >= 7 ? 'warn' : 'todo') : 'ok'), null, sc);
     st.textContent = bs.at
-      ? `${bs.pending ? '⚠️ Des modifications ne sont pas encore sauvegardées.' : '✓ Tout est sauvegardé.'} Dernière sauvegarde : ${new Date(bs.at).toLocaleString('fr-FR')}.`
+      ? `${bs.pending ? '⚠️ Des modifications restent à sauvegarder.' : '✓ Tout est sauvegardé.'} Dernière copie le ${new Date(bs.at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`
       : '⚠️ Aucune sauvegarde pour l’instant.';
     const row = h('div', 'btn-row', null, sc);
     const canShare = !!(navigator.canShare && window.File && navigator.canShare({ files: [new File([''], 'x.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }));
@@ -1112,9 +1105,11 @@
     };
     if (canShare) { const b1 = h('button', 'primary', 'Envoyer vers Drive…', row); b1.type = 'button'; b1.addEventListener('click', () => run(true)); }
     const b2 = h('button', canShare ? 'ghost' : 'primary', 'Télécharger le fichier', row); b2.type = 'button'; b2.addEventListener('click', () => run(false));
-    h('p', 'tiny muted', canShare
-      ? '« Envoyer vers Drive » ouvre le menu de partage : choisis Drive. Le fichier s’appelle toujours GOATrack_base.xlsx ; dans Drive, supprime l’ancien pour ne garder que le dernier.'
-      : 'Le fichier s’appelle toujours GOATrack_base.xlsx. Le téléphone peut ajouter « (1) » s’il existe déjà : garde le plus récent.', sc);
+    const rd = h('details', 'help', null, sc);
+    h('summary', null, 'Restaurer une sauvegarde', rd);
+    h('p', 'muted small', 'Remplace toutes les données de cet appareil par celles du fichier : ta copie Drive, ou le fichier modifié sur PC.', rd);
+    importZone(rd, true);
+    h('p', 'muted small', `La sauvegarde s’appelle toujours GOATrack_base.xlsx.${canShare ? ' « Envoyer vers Drive » ouvre le menu de partage.' : ''} Ne garde que la plus récente.`, rd);
 
     // 3. Exercices à classer
     const todo = Object.keys(state.base.groups).filter((e) => state.base.groups[e] === 'À classer').sort();
@@ -1130,21 +1125,15 @@
       });
     }
 
-    // 4. Saisie rapide
-    quickEntry(root);
-
-    // 5. Installation
+    // Le reste, replié
+    const info = fold(root, 'Installation et confidentialité');
     if (!installed()) {
-      const nc = fold(root, 'Installer l’app sur ce téléphone');
-      h('p', 'muted', 'GOATrack parmi tes applications, en plein écran et hors connexion. Tes données déjà enregistrées dans ce navigateur sont conservées.', nc);
+      const nc = h('div', 'info-block', null, info);
+      h('h4', null, 'Installer l’app sur ce téléphone', nc);
+      h('p', 'muted', 'En plein écran et hors connexion. Tes données déjà enregistrées ici sont conservées.', nc);
       const b = h('button', 'primary', 'Installer GOATrack', nc); b.type = 'button'; b.addEventListener('click', installApp);
     }
-
-    // 6. Restauration et infos
-    const rc = fold(root, 'Restaurer depuis un fichier Excel');
-    h('p', 'muted', 'Remplace toutes les données de cet appareil par celles du fichier : ta sauvegarde Drive, ou le fichier modifié sur PC.', rc);
-    importZone(rc, true);
-    const c = fold(root, 'Données sur cet appareil');
+    const c = h('div', 'info-block', null, info); h('h4', null, 'Données sur cet appareil', c);
     const dl = h('dl', 'facts', null, c);
     const rowF = (k, v) => { h('dt', null, k, dl); h('dd', null, v, dl); };
     rowF('Pesées', m.weights.length ? `${fmt(state.base.weights.length)} (dernière le ${GT.fmtDate(m.weights[m.weights.length - 1].t)})` : '0');
@@ -1160,7 +1149,7 @@
         await GT.clear(); state.model = null; state.base = null; state.meta = null; go('accueil');
       }
     });
-    const pc = fold(root, 'Confidentialité');
+    const pc = h('div', 'info-block', null, info); h('h4', null, 'Confidentialité', pc);
     h('p', null, 'Tes données restent sur cet appareil, dans la base du navigateur. Rien n’est envoyé sur internet : l’app en ligne ne fournit que le code. La sauvegarde Excel va uniquement là où tu l’envoies.', pc);
   }
 
@@ -1182,7 +1171,7 @@
   /** Texte copié depuis Hevy : lecture en direct, durée et FC à compléter, puis ajout. */
   function hevyText(parent) {
     const f = h('form', 'paste', null, parent);
-    const lab = h('label', null, 'Ou colle le texte de tes séances Hevy', f); lab.htmlFor = 'hevy-text';
+    const lab = h('label', null, 'Colle le texte de tes séances Hevy', f); lab.htmlFor = 'hevy-text';
     h('p', 'muted small', 'Dans Hevy, ouvre la séance, puis Partager → Copier le texte. Tu peux en coller plusieurs à la suite.', f);
     const ta = h('textarea', null, null, f);
     ta.id = 'hevy-text'; ta.rows = 4; ta.spellcheck = false; ta.placeholder = 'Dos / Biceps\nLe mardi 15 déc. 2026 à 17:38\n…';
@@ -1248,17 +1237,24 @@
     dlg.showModal();
   }
 
-  /** Zone d'import des exports Hevy (.csv) et balance (.xls) : fusionne sans doublon. */
+  /** Import des exports Hevy (.csv), balance (.xls) et Samsung Health (.csv) : fusionne sans doublon. */
   function exportsZone(parent) {
-    const zone = h('label', 'dropzone', null, parent);
+    const zone = h('label', 'dropzone slim', null, parent);
     const input = h('input', null, null, zone);
     input.type = 'file';
     input.multiple = true;
     input.accept = '.csv,text/csv,.xls,application/vnd.ms-excel,text/comma-separated-values';
     h('span', 'drop-icon', '📥', zone).setAttribute('aria-hidden', 'true');
-    h('strong', null, 'Choisir les exports', zone);
-    h('span', 'muted', 'Hevy (.csv) · balance (.xls) · sommeil Samsung Health (.csv)', zone);
-    hevyText(parent);
+    const zt = h('span', null, null, zone);
+    h('strong', null, 'Importer des fichiers', zt);
+    h('span', 'muted', 'Hevy, balance ou Samsung Health', zt);
+    const help = h('details', 'help', null, parent);
+    h('summary', null, 'Où trouver ces fichiers ?', help);
+    const ul = h('ul', 'rules', null, help);
+    h('li', null, 'Hevy : Profil → Réglages (⚙️) → Exporter et importer des données → Exporter les entraînements (.csv).', ul);
+    h('li', null, 'Balance : le fichier okok-…-weight.xls exporté par l’app de la balance. Une image ne peut pas être lue : recopie la pesée dans l’onglet Poids.', ul);
+    h('li', null, 'Samsung Health (l’export est long) : Réglages → Télécharger les données personnelles, puis choisis ensemble les fichiers …shealth.sleep…, …sleep_stage… et …vitality_score… du dossier Download/Samsung Health.', ul);
+    h('li', null, 'Tu peux choisir plusieurs fichiers à la fois : ce qui est déjà là n’est pas ajouté en double.', ul);
     const out = h('div', 'import-result', null, parent);
     out.setAttribute('role', 'status');
     const handle = async (files) => {
@@ -1280,10 +1276,10 @@
           } else if (r.kind === 'xls') {
             const rows = Object.values(r.data.sheets)[0] || [];
             const res = GT.mergeBalance(state.base, rows);
-            changed = changed || res.added.length > 0;
-            lines.push({ ok: true, text: `Balance : ${plural(res.added.length, 'nouvelle pesée', 'nouvelles pesées')}`, items: res.added.map((w) => `${GT.fmtDate(w.t)} ${GT.fmtDate(w.t, 'time')} · ${fmt(w.poids, 1)} kg`) });
+            changed = changed || res.added.length + res.completed > 0;
+            lines.push({ ok: true, text: `Balance : ${plural(res.added.length, 'nouvelle pesée', 'nouvelles pesées')}${res.completed ? `, ${plural(res.completed, 'saisie complétée', 'saisies complétées')}` : ''}`, items: res.added.map((w) => `${GT.fmtDate(w.t)} ${GT.fmtDate(w.t, 'time')} · ${fmt(w.poids, 1)} kg`) });
           } else {
-            lines.push({ ok: false, text: `${f.name} : c’est un fichier GOATrack. Pour remplacer toutes les données, utilise « Restaurer depuis un fichier Excel ».` });
+            lines.push({ ok: false, text: `${f.name} : c’est un fichier GOATrack. Pour remplacer toutes les données, utilise « Restaurer une sauvegarde » plus bas.` });
           }
         } catch (err) {
           lines.push({ ok: false, text: `${f.name} : ${err.message || 'fichier illisible'}` });
@@ -1307,140 +1303,232 @@
   }
 
   /* ---------- Saisie rapide : mensurations, événements, objectifs ---------- */
+  /* ---------- Saisie à la main ----------
+     Le minimum est visible, le reste est dans « Toutes les mesures ». Rien n'est obligatoire dans le détail. */
+  const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10), isoTime = (ms) => new Date(ms).toISOString().slice(11, 16);
+  const dateMs = (s) => { const [y, mo, d] = s.split('-').map(Number); return Date.UTC(y, mo - 1, d); };
+  const hmMin = (s) => { const [a, b] = s.split(':').map(Number); return a * 60 + b; };
+  const numOf = (v) => (v === '' || v === null || v === undefined ? null : +String(v).replace(',', '.'));
+  // auto : valeur calculée quand la case reste vide, à partir du poids, des % et de la taille
+  const W_FIELDS = [
+    ['En pourcentage', [['graissePct', 'Graisse (%)', 1, 70], ['msqPct', 'Muscle squel. (%)', 10, 80], ['musclePct', 'Muscle (%)', 10, 99], ['eauPct', 'Eau (%)', 10, 90], ['prot', 'Protéines (%)', 1, 50], ['obesite', 'Degré d’obésité (%)', -60, 200]]],
+    ['En kilos', [['graisseKg', 'Graisse (kg)', 0, 200], ['maigre', 'Masse maigre (kg)', 10, 200], ['msqKg', 'Muscle squel. (kg)', 5, 150], ['muscleKg', 'Muscle (kg)', 10, 200], ['eauKg', 'Eau (kg)', 5, 150], ['os', 'Os (kg)', 0.5, 10]]],
+    ['Autres', [['imc', 'IMC', 10, 80], ['visc', 'Graisse viscérale', 0, 60], ['metab', 'Métabolisme (kcal)', 500, 5000], ['ageMetab', 'Âge métabolique', 5, 120], ['taille', 'Taille (cm)', 100, 230], ['age', 'Âge', 5, 120]]],
+  ];
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const W_AUTO = {
+    graisseKg: (w) => (w.graissePct !== null ? (w.poids * w.graissePct) / 100 : null), maigre: (w) => { const g = w.graisseKg !== null ? w.graisseKg : W_AUTO.graisseKg(w); return g !== null ? w.poids - g : null; },
+    msqKg: (w) => (w.msqPct !== null ? (w.poids * w.msqPct) / 100 : null), muscleKg: (w) => (w.musclePct !== null ? (w.poids * w.musclePct) / 100 : null), eauKg: (w) => (w.eauPct !== null ? (w.poids * w.eauPct) / 100 : null),
+    imc: (w) => { const t = w.taille !== null ? w.taille : W_AUTO.taille(); return t ? w.poids / (t / 100) ** 2 : null; },
+    taille: () => { const l = [...state.base.weights].reverse().find((x) => x.taille); return l ? l.taille : null; },
+  };
+  const MES_F = [['taille', 'Tour de taille (cm)', 'taille'], ['epaules', 'Épaules (cm)', 'épaules'], ['poitrine', 'Poitrine (cm)', 'poitrine'], ['brasD', 'Bras droit (cm)', 'bras droit'], ['brasG', 'Bras gauche (cm)', 'bras gauche'], ['cuisse', 'Cuisse (cm)', 'cuisse']];
+
   function quickEntry(root) {
-    const qc = card(root, { title: 'Saisie rapide', sub: 'Ce qui ne vient ni de Hevy ni de la balance.', expand: false });
+    const qc = card(root, { title: 'Ajouter', expand: false });
     qc.parentElement.id = 'saisie';
-    const tabs = [['sommeil', 'Sommeil'], ['mesure', 'Mensurations'], ['event', 'Événement'], ['phase', 'Objectif']];
-    state.entryTab = state.entryTab || 'sommeil';
-    segmented(qc, tabs, state.entryTab, (k) => { state.entryTab = k; render(); }, 'Type de saisie');
-    const form = h('form', 'qform', null, qc);
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const field = (label, name, type = 'number', attrs = {}) => {
-      const l = h('label', 'qfield', null, form);
-      h('span', null, label, l);
-      const i = h(type === 'textarea' ? 'textarea' : type === 'select' ? 'select' : 'input', null, null, l);
-      if (type !== 'textarea' && type !== 'select') i.type = type;
+    state.entryTab = state.entryTab || 'poids'; state.entryFull = state.entryFull || {};
+    const T = state.entryTab, B = state.base, now = GT.nowNaive(), today = GT.dayStart(now);
+    segmented(qc, [['poids', 'Poids'], ['sommeil', 'Sommeil'], ['seance', 'Séance'], ['mesure', 'Mensurations'], ['event', 'Événement'], ['phase', 'Objectif']], T, (k) => { state.entryTab = k; state.editW = null; const y = scrollY; render(); scrollTo(0, y); }, 'Que veux-tu ajouter ?');
+    qc.lastChild.classList.add('entry-tabs');
+    if (T === 'seance') hevyText(qc);
+    else {
+      const form = h('form', 'qform', null, qc); form.dataset.kind = T;
+      entryForm[T](form, { B, now, today });
+    }
+    exportsZone(qc);
+  }
+
+  /* Outils des formulaires */
+  function formKit(form) {
+    const field = (parent, label, name, type = 'number', attrs = {}) => {
+      const l = h('label', 'qfield', null, parent); h('span', null, label, l);
+      const special = type === 'textarea' || type === 'select', i = h(special ? type : 'input', null, null, l);
+      if (!special) i.type = type;
       i.name = name;
-      if (type === 'number') { i.step = attrs.step || '0.1'; i.inputMode = 'decimal'; }
-      Object.entries(attrs).forEach(([k, v]) => { if (k === 'options') v.forEach((o) => { const op = h('option', null, o, i); op.value = o; }); else if (k !== 'step') i[k] = v; });
+      if (type === 'number') { i.step = 'any'; i.inputMode = 'decimal'; }
+      Object.entries(attrs).forEach(([k, v]) => { if (k === 'options') v.forEach((o) => { const op = h('option', null, o, i); op.value = o; }); else if (v !== null && v !== undefined) i[k] = v; });
       return i;
     };
-    const dateMs = (s) => { const [y, mo, d] = s.split('-').map(Number); return Date.UTC(y, mo - 1, d); };
-    const num = (v) => (v === '' || v === null || v === undefined ? null : +String(v).replace(',', '.'));
-    const listBox = h('div', 'qlist', null, qc);
-    const delBtn = (parent, onDel) => { const b = h('button', 'ghost small', 'Supprimer', parent); b.type = 'button'; b.addEventListener('click', () => { if (confirm('Supprimer cette ligne ?')) { onDel(); commit(); } }); };
-
-    if (state.entryTab === 'sommeil') {
-      // Ma semaine de sommeil : les 7 dernières nuits, repérées par le jour du réveil
-      form.classList.add('sleep-form');
-      const off = state.sleepOffset || 0;
-      const last = GT.dayStart(GT.nowNaive()) - off * 7 * DAY;
-      const nav = h('div', 'sleep-nav', null, form);
-      const pb = h('button', 'ghost small', '◀ Semaine précédente', nav); pb.type = 'button';
-      pb.addEventListener('click', () => { state.sleepOffset = off + 1; render(); });
-      h('span', 'muted small', `Réveils du ${GT.fmtDate(last - 6 * DAY, 'day')} au ${GT.fmtDate(last, 'day')}`, nav);
-      if (off > 0) { const nb = h('button', 'ghost small', 'Semaine suivante ▶', nav); nb.type = 'button'; nb.addEventListener('click', () => { state.sleepOffset = off - 1; render(); }); }
-      const head = h('div', 'sleep-row head', null, form);
-      ['Nuit', 'Coucher', 'Lever', 'Score'].forEach((x) => h('span', null, x, head));
-      const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
-      const days = [];
-      for (let i = 0; i < 7; i++) {
-        const wake = last - i * DAY, ex = state.base.sleep.find((x) => GT.dayStart(x.fin) === wake);
-        const r = h('div', 'sleep-row' + (ex ? ' done' : ''), null, form);
-        h('span', 'sleep-day', `${ex ? '✓ ' : ''}${GT.fmtDate(wake - DAY, 'day')} → ${new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'short', day: 'numeric' }).format(new Date(wake))}`, r);
-        const mk = (type, name, val, extra = {}) => { const i2 = h('input', null, null, r); i2.type = type; i2.name = name; if (val !== undefined && val !== null) i2.value = val; Object.assign(i2, extra); i2.setAttribute('aria-label', `${name.slice(0, -1)} nuit ${GT.fmtDate(wake)}`); return i2; };
-        mk('time', 'c' + i, ex ? hhmm(ex.debut) : '');
-        mk('time', 'l' + i, ex ? hhmm(ex.fin) : '');
-        mk('number', 's' + i, ex ? ex.score : '', { min: 0, max: 100, inputMode: 'numeric', placeholder: '–' });
-        days.push(wake);
-      }
-      h('p', 'tiny muted', 'Recopie les heures de l’écran Sommeil de Samsung Health. Le score est facultatif. Une nuit déjà saisie (✓) est remplacée si tu modifies ses heures.', form);
-      form.onsubmit = (e) => {
-        e.preventDefault();
-        const f = new FormData(form);
-        const toMin = (s) => { const [hh, mm] = s.split(':').map(Number); return hh * 60 + mm; };
-        let n = 0, bad = [];
-        days.forEach((wake, i) => {
-          const c = f.get('c' + i), l = f.get('l' + i), s = f.get('s' + i);
-          if (!c || !l) return;
-          const lm = toMin(l), cm = toMin(c);
-          const fin = wake + lm * 60000, debut = (cm > lm ? wake - DAY : wake) + cm * 60000;
-          const dur = (fin - debut) / 60000;
-          if (dur < 60 || dur > 16 * 60) { bad.push(GT.fmtDate(wake)); return; }
-          const ex = state.base.sleep.find((x) => GT.dayStart(x.fin) === wake);
-          const val = { debut, fin, score: s === '' || s === null ? null : +s };
-          if (ex && ex.source === 'montre' && Math.floor(ex.debut / 60000) === Math.floor(debut / 60000) && Math.floor(ex.fin / 60000) === Math.floor(fin / 60000)) ex.score = val.score; // heures inchangées : on garde les mesures de la montre
-          else if (ex) Object.assign(ex, val, { duree: null, source: 'saisie', profond: null, leger: null, rem: null, eveil: null });
-          else state.base.sleep.push({ ...val, profond: null, notes: '' });
-          n++;
-        });
-        if (bad.length) alert(`Durée invraisemblable pour la nuit du ${bad.join(', ')} : vérifie les heures.`);
-        if (n) { state.base.sleep.sort((a, b) => a.fin - b.fin); commit(); }
-      };
-    } else if (state.entryTab === 'mesure') {
-      field('Date', 'date', 'date', { value: todayStr, required: true });
-      [['Tour de taille (cm)', 'taille'], ['Épaules (cm)', 'epaules'], ['Poitrine (cm)', 'poitrine'], ['Bras droit (cm)', 'brasD'], ['Bras gauche (cm)', 'brasG'], ['Cuisse (cm)', 'cuisse']].forEach(([l, k]) => field(l, k));
-      field('Notes', 'notes', 'text');
-      form.onsubmit = (e) => {
-        e.preventDefault();
-        const f = new FormData(form), t = dateMs(f.get('date'));
-        const keys = ['taille', 'epaules', 'poitrine', 'brasD', 'brasG', 'cuisse'];
-        const vals = Object.fromEntries(keys.map((k) => [k, num(f.get(k))]));
-        if (keys.every((k) => vals[k] === null)) { alert('Renseigne au moins une mesure.'); return; }
-        const ex = state.base.mesures.find((x) => x.t === t);
-        if (ex) keys.forEach((k) => { if (vals[k] !== null) ex[k] = vals[k]; });
-        else state.base.mesures.push({ t, notes: f.get('notes') || '', ...vals });
-        if (ex && f.get('notes')) ex.notes = f.get('notes');
-        state.base.mesures.sort((a, b) => a.t - b.t);
-        commit();
-      };
-      [...state.base.mesures].reverse().slice(0, 6).forEach((x) => {
-        const r = h('div', 'qrow', null, listBox);
-        h('span', null, `${GT.fmtDate(x.t)} · ${[['taille', 'taille'], ['epaules', 'épaules'], ['poitrine', 'poitrine'], ['brasD', 'bras D'], ['brasG', 'bras G'], ['cuisse', 'cuisse']].filter(([k]) => x[k] !== null && x[k] !== undefined).map(([k, l]) => `${l} ${fmt(x[k], 1)}`).join(' · ')}`, r);
-        delBtn(r, () => { state.base.mesures = state.base.mesures.filter((y) => y !== x); });
+    // Détail replié : reste ouvert d'une saisie à l'autre, et s'ouvre si une case cachée est à corriger
+    const full = (title) => {
+      const d = h('details', 'entry-full', null, form); h('summary', null, title, d);
+      d.open = !!state.entryFull[state.entryTab]; d.addEventListener('toggle', () => { state.entryFull[state.entryTab] = d.open; });
+      form.addEventListener('invalid', (e) => { if (d.contains(e.target)) d.open = true; }, true);
+      return d;
+    };
+    const group = (parent, title) => { if (title) h('h4', null, title, parent); return h('div', 'qgrid', null, parent); };
+    const err = h('p', 'form-err'); err.setAttribute('role', 'alert');
+    const actions = (label, onDelete, onCancel, warn) => {
+      form.appendChild(err);
+      const row = h('div', 'btn-row', null, form), b = h('button', 'primary', label, row); b.type = 'submit';
+      if (onCancel) { const c = h('button', 'ghost', 'Annuler', row); c.type = 'button'; c.addEventListener('click', onCancel); }
+      if (onDelete) { const d = h('button', 'ghost', 'Supprimer', row); d.type = 'button'; d.addEventListener('click', () => { if (confirm(`Supprimer cette saisie ?${warn ? ' ' + warn : ''}`)) onDelete(); }); }
+    };
+    const recent = (title, rows) => {
+      if (!rows.length) return;
+      const d = h('details', 'help recent', null, form); h('summary', null, title, d);
+      const l = h('div', 'qlist', null, d);
+      rows.forEach(({ text, edit, del }) => {
+        const r = h('div', 'qrow', null, l); h('span', null, text, r);
+        const b = h('button', 'ghost small', edit ? 'Modifier' : 'Supprimer', r); b.type = 'button';
+        b.addEventListener('click', edit || (() => { if (confirm('Supprimer cette ligne ?')) { del(); commit(); } }));
       });
-    } else if (state.entryTab === 'event') {
-      field('Début', 'debut', 'date', { value: todayStr, required: true });
-      field('Fin', 'fin', 'date', { value: todayStr });
-      field('Titre', 'titre', 'text', { required: true, placeholder: 'Ex. : vacances, malade, cure d’ashwagandha…' });
-      field('Note', 'note', 'textarea');
-      form.onsubmit = (e) => {
-        e.preventDefault();
-        const f = new FormData(form), d0 = dateMs(f.get('debut')), d1 = f.get('fin') ? dateMs(f.get('fin')) : d0;
-        state.base.events.push({ debut: d0, fin: Math.max(d0, d1), titre: f.get('titre').trim(), note: (f.get('note') || '').trim() });
-        state.base.events.sort((a, b) => a.debut - b.debut);
-        commit();
-      };
-      [...state.base.events].reverse().slice(0, 6).forEach((x) => {
-        const r = h('div', 'qrow', null, listBox);
-        h('span', null, `${GT.fmtDate(x.debut)}${x.fin > x.debut ? ' → ' + GT.fmtDate(x.fin) : ''} · ${x.titre}`, r);
-        delBtn(r, () => { state.base.events = state.base.events.filter((y) => y !== x); });
-      });
-    } else {
-      field('Phase', 'phase', 'select', { options: ['Prise de masse', 'Sèche', 'Entretien'] });
-      field('Début', 'debut', 'date', { value: todayStr, required: true });
-      field('Fin', 'fin', 'date', { required: true });
-      field('Poids cible (kg)', 'cible');
-      field('Séances par semaine', 'seances', 'number', { step: '1', min: 1, max: 14 });
-      field('Notes', 'notes', 'text');
-      form.onsubmit = (e) => {
-        e.preventDefault();
-        const f = new FormData(form);
-        state.base.phases.push({ phase: f.get('phase'), debut: dateMs(f.get('debut')), fin: dateMs(f.get('fin')), cible: num(f.get('cible')), seances: num(f.get('seances')), notes: (f.get('notes') || '').trim() });
-        state.base.phases.sort((a, b) => a.debut - b.debut);
-        commit();
-      };
-      [...state.base.phases].reverse().forEach((x) => {
-        const r = h('div', 'qrow', null, listBox);
-        h('span', null, `${x.phase} · ${GT.fmtDate(x.debut)} → ${x.fin ? GT.fmtDate(x.fin) : '…'} · ${x.cible !== null ? fmt(x.cible, 1) + ' kg' : 'sans cible'}${x.seances ? ' · ' + x.seances + ' séances/sem.' : ''}`, r);
-        delBtn(r, () => { state.base.phases = state.base.phases.filter((y) => y !== x); });
-      });
-    }
-    const sb = h('button', 'primary', 'Enregistrer', form);
-    sb.type = 'submit';
-    form.appendChild(sb);
-    if (listBox.childElementCount) qc.insertBefore(h('p', 'tiny muted', 'Dernières saisies', null), listBox);
+    };
+    const fail = (m) => { err.textContent = m; };
+    return { field, full, group, actions, recent, fail, val: (k) => { const e = form.elements[k]; return e ? e.value : ''; } };
   }
+  const saved = (text) => finish([{ ok: true, text }], true);
+  const toEntry = () => { render(); const el = document.getElementById('saisie'); if (el) el.scrollIntoView({ block: 'start' }); };
+
+  const entryForm = {
+    poids(form, { B, now, today }) {
+      const K = formKit(form), ed = state.editW ? B.weights.find((w) => w.t === state.editW) : null, fromScale = ed && ed.source !== 'saisie';
+      const top = K.group(form), all = W_FIELDS.flatMap(([, f]) => f);
+      K.field(top, 'Poids (kg)', 'poids', 'number', { required: true, min: 30, max: 300, value: ed ? ed.poids : '' }).classList.add('main-input');
+      // Pesée de la balance : date et heure la relient à l'export, on n'y touche pas
+      K.field(top, 'Date', 'date', 'date', { required: true, min: isoDay(GT.WEIGHT_START), max: isoDay(today), value: isoDay(ed ? ed.t : now), disabled: !!fromScale });
+      K.field(top, 'Heure', 'heure', 'time', { required: true, value: isoTime(ed ? ed.t : now), disabled: !!fromScale });
+      const d = K.full('Toutes les mesures de la balance');
+      h('p', 'muted small', 'Remplis ce que tu veux. Les valeurs en gris sont calculées pour toi si tu laisses la case vide.', d);
+      W_FIELDS.forEach(([title, f]) => { const g = K.group(d, title); f.forEach(([k, l, min, max]) => K.field(g, l, k, 'number', { min, max, value: ed && ed[k] !== null && ed[k] !== undefined ? ed[k] : '' })); });
+      const read = () => { const w = { poids: numOf(K.val('poids')) }; all.forEach(([k]) => (w[k] = numOf(K.val(k)))); return w; };
+      const auto = (w) => Object.fromEntries(Object.entries(W_AUTO).map(([k, f]) => { const v = w[k] === null && w.poids ? f(w) : null; return [k, v === null || !isFinite(v) ? null : r1(v)]; }));
+      const refresh = () => { const a = auto(read()); Object.keys(W_AUTO).forEach((k) => (form.elements[k].placeholder = a[k] === null ? '' : fmt(a[k], 1))); };
+      // Une source corrigée annule les valeurs qui en dépendent, sauf si tu les as tapées toi-même
+      const DEP = { poids: ['graisseKg', 'maigre', 'msqKg', 'muscleKg', 'eauKg', 'imc'], graissePct: ['graisseKg', 'maigre'], graisseKg: ['maigre'], msqPct: ['msqKg'], musclePct: ['muscleKg'], eauPct: ['eauKg'], taille: ['imc'] };
+      form.addEventListener('input', (e) => { const n = e.target.name; e.target.dataset.typed = '1'; (DEP[n] || []).forEach((k) => { const i = form.elements[k]; if (!i.dataset.typed) i.value = ''; }); refresh(); });
+      refresh();
+      const done = () => { state.editW = null; };
+      K.actions(ed ? 'Enregistrer la pesée' : 'Ajouter la pesée', ed && (async () => { B.weights = B.weights.filter((w) => w !== ed); done(); await saved('Pesée supprimée'); }), ed && (() => { done(); toEntry(); }), fromScale ? 'Elle reviendra si tu réimportes l’export de la balance.' : '');
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const w = read(), a = auto(w), t = fromScale ? ed.t : dateMs(K.val('date')) + hmMin(K.val('heure')) * 60000;
+        Object.keys(a).forEach((k) => { if (w[k] === null) w[k] = a[k]; });
+        if (t > now + 60000) { K.fail('Cette pesée est dans le futur : vérifie la date et l’heure.'); return; }
+        const same = B.weights.find((x) => x !== ed && Math.floor(x.t / 60000) === Math.floor(t / 60000));
+        if (same) { K.fail('Une pesée existe déjà à cette date et cette heure : modifie-la dans « Dernières pesées ».'); return; }
+        if (ed) Object.assign(ed, w, { t, ecart: ed.objectif ? r1(w.poids - ed.objectif) : null });
+        else B.weights.push({ ...GT.EMPTY_WEIGHT, ...w, t, source: 'saisie' });
+        B.weights.sort((x, y) => x.t - y.t); done();
+        await saved(`Pesée du ${GT.fmtDate(t, 'day')} enregistrée : ${fmt(w.poids, 1)} kg`);
+      };
+      if (!ed) K.recent('Dernières pesées', [...state.model.weights].reverse().slice(0, 8).map((w) => ({ text: `${GT.fmtDate(w.t, 'day')} à ${GT.fmtDate(w.t, 'time')}, ${fmt(w.poids, 1)} kg${w.graissePct !== null ? `, ${fmt(w.graissePct, 1)} % de graisse` : ''}`, edit: () => { state.editW = w.t; state.entryFull.poids = true; toEntry(); } })));
+    },
+
+    sommeil(form, { B, now, today }) {
+      const K = formKit(form), off = state.sleepOffset || 0, last = today - off * 7 * DAY, days = Array.from({ length: 7 }, (_, i) => last - (6 - i) * DAY);
+      const nightOf = (day) => B.sleep.find((x) => GT.dayStart(x.fin) === day);
+      if (!days.includes(state.nightDay)) state.nightDay = [...days].reverse().find((x) => !nightOf(x)) || last;
+      const day = state.nightDay, ex = nightOf(day);
+      // Bande de 7 réveils : la couleur dit la durée, un cercle vide dit « à remplir »
+      const nav = h('div', 'week-nav', null, form);
+      const arrow = (txt, label, d, dis) => { const b = h('button', 'ghost small', txt, nav); b.type = 'button'; b.setAttribute('aria-label', label); b.disabled = dis; b.addEventListener('click', () => { state.sleepOffset = off + d; state.nightDay = null; const y = scrollY; render(); scrollTo(0, y); }); };
+      arrow('‹', 'Semaine précédente', 1, false);
+      h('span', null, `Réveils du ${GT.fmtDate(days[0], 'day')} au ${GT.fmtDate(last, 'day')}`, nav);
+      arrow('›', 'Semaine suivante', -1, off === 0);
+      const strip = h('div', 'week-strip', null, form);
+      days.forEach((x) => {
+        const n = nightOf(x), m = n && state.model.sleep.find((q) => q.jour === x), b = h('button', null, null, strip); b.type = 'button';
+        b.setAttribute('aria-pressed', String(x === day)); b.setAttribute('aria-label', `Réveil du ${GT.fmtDate(x)}, ${m ? hmDur(m.duree) : 'à remplir'}`);
+        h('span', null, new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'short' }).format(new Date(x)).replace('.', ''), b); h('strong', null, String(new Date(x).getUTCDate()), b);
+        const dot = h('i', 'row-dot', null, b); if (m) dot.style.background = sleepColor(m.duree); else dot.classList.add('todo-dot');
+        b.addEventListener('click', () => { state.nightDay = x; const y = scrollY; render(); scrollTo(0, y); });
+      });
+      const t2 = (min) => (min === null || min === undefined ? '' : `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`);
+      const nv = (k) => (ex && ex[k] !== null && ex[k] !== undefined ? ex[k] : '');
+      h('p', 'entry-night', `Nuit du ${GT.fmtDate(day - DAY, 'day')} au ${GT.fmtDate(day, 'day')}`, form);
+      const top = K.group(form);
+      K.field(top, 'Coucher', 'coucher', 'time', { required: true, value: ex ? isoTime(ex.debut) : '' });
+      K.field(top, 'Lever', 'lever', 'time', { required: true, value: ex ? isoTime(ex.fin) : '' });
+      const live = h('p', 'muted small', null, form);
+      const d = K.full('Toutes les mesures de la nuit');
+      const g1 = K.group(d, 'Notes sur 100');
+      K.field(g1, 'Score de sommeil', 'score', 'number', { min: 0, max: 100, step: '1', value: nv('score') }); K.field(g1, 'Score d’énergie', 'energie', 'number', { min: 1, max: 100, step: '1', value: nv('energie') });
+      const g2 = K.group(d, 'Phases, en heures et minutes'), PH = [['profond', 'Profond'], ['leger', 'Léger'], ['rem', 'Paradoxal (rêves)'], ['eveil', 'Éveil']];
+      PH.forEach(([k, l]) => K.field(g2, l, k, 'time', { value: ex ? t2(ex[k]) : '' }));
+      const g3 = K.group(d, 'Récupération');
+      K.field(g3, 'Cœur (bpm)', 'fcNuit', 'number', { min: 25, max: 200, step: '1', value: nv('fcNuit') }); K.field(g3, 'Variabilité (ms)', 'vfc', 'number', { min: 1, max: 400, step: '1', value: nv('vfc') });
+      const g4 = K.group(d); K.field(g4, 'Remarque', 'notes', 'text', { value: nv('notes'), placeholder: 'Ex. : réveillé par la chaleur' }).parentElement.classList.add('wide');
+      const hours = () => { const c = K.val('coucher'), l = K.val('lever'); if (!c || !l) return null; const cm = hmMin(c), lm = hmMin(l), fin = day + lm * 60000, debut = (cm > lm ? day - DAY : day) + cm * 60000; return { debut, fin, dur: (fin - debut) / 60000 }; };
+      const same = (q) => ex && Math.floor(ex.debut / 60000) === Math.floor(q.debut / 60000) && Math.floor(ex.fin / 60000) === Math.floor(q.fin / 60000);
+      const show = () => { const q = hours(); live.textContent = q ? `${hmDur(q.dur)} au lit${ex && ex.source === 'montre' && same(q) ? ', mesuré par la montre' : ''}` : 'La durée se calcule toute seule.'; };
+      form.addEventListener('input', (e) => {
+        const n = e.target.name; e.target.dataset.typed = '1';
+        // Heures de la montre corrigées : ses phases ne correspondent plus
+        if ((n === 'coucher' || n === 'lever') && ex && ex.source === 'montre') PH.forEach(([k]) => { const i = form.elements[k]; if (!i.dataset.typed) { const q = hours(); i.value = q && same(q) ? t2(ex[k]) : ''; } });
+        show();
+      });
+      show();
+      K.actions(ex ? 'Enregistrer la nuit' : 'Ajouter la nuit', ex && (async () => { B.sleep = B.sleep.filter((x) => x !== ex); await saved('Nuit supprimée'); }), null, ex && ex.source === 'montre' ? 'Elle reviendra si tu réimportes Samsung Health.' : '');
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const q = hours(), ph = Object.fromEntries(PH.map(([k]) => [k, K.val(k) ? hmMin(K.val(k)) : null])), sum = PH.reduce((a, [k]) => a + (ph[k] || 0), 0);
+        if (q.dur < 60 || q.dur > 960) { K.fail(`Cette nuit durerait ${hmDur(q.dur)} : vérifie le coucher et le lever.`); return; }
+        if (q.fin > now + 60000) { K.fail('Cette nuit n’est pas encore terminée : vérifie l’heure du lever.'); return; }
+        if (sum > q.dur + 10) { K.fail(`Les phases font ${hmDur(sum)} au total, plus que les ${hmDur(q.dur)} passées au lit.`); state.entryFull.sommeil = d.open = true; return; }
+        const v = { ...ph, notes: K.val('notes').trim() }; ['score', 'energie', 'fcNuit', 'vfc'].forEach((k) => (v[k] = numOf(K.val(k))));
+        if (ex && same(q)) Object.assign(ex, v); // heures inchangées : la durée mesurée par la montre est gardée
+        else if (ex) Object.assign(ex, v, { debut: q.debut, fin: q.fin, duree: null, source: 'saisie' });
+        else B.sleep.push({ ...v, debut: q.debut, fin: q.fin, duree: null, source: 'saisie' });
+        B.sleep.sort((a, b) => a.fin - b.fin);
+        const next = [...days].reverse().find((x) => !nightOf(x)); if (!ex && next) state.nightDay = next; // enchaîne sur la prochaine nuit vide
+        await saved(`Nuit du ${GT.fmtDate(day - DAY, 'day')} au ${GT.fmtDate(day, 'day')} enregistrée : ${hmDur(q.dur)}`);
+      };
+    },
+
+    mesure(form, { B, today }) {
+      const K = formKit(form), top = K.group(form), F = ([k, l], p) => K.field(p, l, k, 'number', { min: 10, max: 250 });
+      F(MES_F[0], top); K.field(top, 'Date', 'date', 'date', { value: isoDay(today), max: isoDay(today), required: true });
+      const d = K.full('Toutes les mensurations'), g = K.group(d); MES_F.slice(1).forEach((f) => F(f, g));
+      K.field(g, 'Remarque', 'notes', 'text');
+      K.actions('Ajouter les mesures');
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const t = dateMs(K.val('date')), vals = Object.fromEntries(MES_F.map(([k]) => [k, numOf(K.val(k))])), notes = K.val('notes').trim();
+        if (MES_F.every(([k]) => vals[k] === null)) { K.fail('Renseigne au moins une mesure.'); return; }
+        const ex = B.mesures.find((x) => x.t === t);
+        if (ex) { MES_F.forEach(([k]) => { if (vals[k] !== null) ex[k] = vals[k]; }); if (notes) ex.notes = notes; } else B.mesures.push({ t, notes, ...vals });
+        B.mesures.sort((a, b) => a.t - b.t);
+        await saved(`Mesures du ${GT.fmtDate(t, 'day')} enregistrées`);
+      };
+      K.recent('Dernières mesures', [...B.mesures].reverse().slice(0, 8).map((x) => ({ text: `${GT.fmtDate(x.t)} : ${MES_F.filter(([k]) => x[k] !== null && x[k] !== undefined).map(([k, , l]) => `${l} ${fmt(x[k], 1)}`).join(', ')}`, del: () => { B.mesures = B.mesures.filter((y) => y !== x); } })));
+    },
+
+    event(form, { B, today }) {
+      const K = formKit(form), g = K.group(form);
+      K.field(g, 'Titre', 'titre', 'text', { required: true, placeholder: 'Ex. : vacances, malade' }).parentElement.classList.add('wide');
+      K.field(g, 'Début', 'debut', 'date', { value: isoDay(today), required: true }); K.field(g, 'Fin', 'fin', 'date', { value: isoDay(today) });
+      K.field(g, 'Remarque', 'note', 'text').parentElement.classList.add('wide');
+      K.actions('Ajouter l’événement');
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const d0 = dateMs(K.val('debut')), d1 = K.val('fin') ? dateMs(K.val('fin')) : d0, titre = K.val('titre').trim();
+        if (d1 < d0) { K.fail('La fin est avant le début.'); return; }
+        B.events.push({ debut: d0, fin: d1, titre, note: K.val('note').trim() });
+        B.events.sort((a, b) => a.debut - b.debut);
+        await saved(`Événement ajouté : ${titre}`);
+      };
+      K.recent('Derniers événements', [...B.events].reverse().slice(0, 8).map((x) => ({ text: `${x.titre}, ${x.fin > x.debut ? `du ${GT.fmtDate(x.debut)} au ${GT.fmtDate(x.fin)}` : `le ${GT.fmtDate(x.debut)}`}`, del: () => { B.events = B.events.filter((y) => y !== x); } })));
+    },
+
+    phase(form, { B, today }) {
+      const K = formKit(form), g = K.group(form);
+      K.field(g, 'Phase', 'phase', 'select', { options: ['Prise de masse', 'Sèche', 'Entretien'] }); K.field(g, 'Poids cible (kg)', 'cible', 'number', { min: 30, max: 300 });
+      K.field(g, 'Début', 'debut', 'date', { value: isoDay(today), required: true }); K.field(g, 'Fin', 'fin', 'date', { required: true });
+      K.field(g, 'Séances par semaine', 'seances', 'number', { step: '1', min: 1, max: 14 }); K.field(g, 'Remarque', 'notes', 'text');
+      K.actions('Ajouter l’objectif');
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const debut = dateMs(K.val('debut')), fin = dateMs(K.val('fin')), phase = K.val('phase');
+        if (fin <= debut) { K.fail('La fin doit être après le début.'); return; }
+        B.phases.push({ phase, debut, fin, cible: numOf(K.val('cible')), seances: numOf(K.val('seances')), notes: K.val('notes').trim() });
+        B.phases.sort((a, b) => a.debut - b.debut);
+        await saved(`Objectif ajouté : ${phase}`);
+      };
+      K.recent('Tes objectifs', [...B.phases].reverse().map((x) => ({ text: `${x.phase}, du ${GT.fmtDate(x.debut)}${x.fin ? ` au ${GT.fmtDate(x.fin)}` : ''}${x.cible !== null ? `, ${fmt(x.cible, 1)} kg` : ''}${x.seances ? `, ${x.seances} séances par semaine` : ''}`, del: () => { B.phases = B.phases.filter((y) => y !== x); } })));
+    },
+  };
 
   /** Restauration complète depuis un classeur GOATrack (.xlsx). */
   function importZone(parent, confirmReplace) {

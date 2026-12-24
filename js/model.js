@@ -43,7 +43,7 @@
         eauPct: num(o['Eau (%)']), eauKg: num(o['Eau (kg)']), prot: num(o['Protéines (%)']), os: num(o['Os (kg)']),
         metab: num(o['Métabolisme (kcal)']), ageMetab: num(o['Âge métabolique']),
         objectif: num(o['Objectif (kg)']), ecart: num(o["Écart à l'objectif (kg)"]),
-        age: num(o['Âge']), taille: num(o['Taille (cm)']), visc: num(o['Graisse viscérale']),
+        age: num(o['Âge']), taille: num(o['Taille (cm)']), visc: num(o['Graisse viscérale']), source: str(o['Source']) === 'saisie' ? 'saisie' : null,
       }))
       .sort((a, b) => a.t - b.t);
 
