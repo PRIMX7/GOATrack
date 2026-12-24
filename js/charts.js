@@ -23,6 +23,7 @@
     return e;
   };
   GT.h = h;
+  GT.svgEl = svgEl;
 
   /* ---------- Formats ---------- */
   const nf = {};
@@ -37,16 +38,16 @@
   GT.fmtDate = (t, style = 'short') => {
     if (t === null || t === undefined) return '–';
     const opts = {
-      short: { day: '2-digit', month: '2-digit', year: 'numeric' },
+      short: { day: 'numeric', month: 'short', year: 'numeric' },
       day: { day: 'numeric', month: 'short' },
       long: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
       month: { month: 'short', year: '2-digit' },
       monthLong: { month: 'long', year: 'numeric' },
       time: { hour: '2-digit', minute: '2-digit' },
-      dayTime: { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' },
+      dayTime: { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' },
     }[style];
     if (!df[style]) df[style] = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', ...opts });
-    return df[style].format(new Date(t));
+    return df[style].format(new Date(t)).replace(/(^| )1 (?=[a-zéû])/, '$11er '); // « 1er janv. »
   };
   GT.compact = (v) => {
     const a = Math.abs(v);
@@ -120,242 +121,7 @@
     h('p', 'empty', msg || 'Pas de données sur cette période.', container);
   }
 
-  /* ---------- Courbe (temps en abscisse) ----------
-     series: [{ name, color, points: [{ x, y, label? }] }]
-     opts: height, yFmt(v), yDec, refLines [{ y, label }], gapDays, zero, xDomain, unit */
-  GT.lineChart = function (container, o) {
-    container.replaceChildren();
-    container.classList.add('chart');
-    const series = o.series.filter((s) => s.points.length);
-    const all = series.flatMap((s) => s.points);
-    if (!all.length) return emptyState(container);
-    const H = o.height || 240;
-    const W = Math.max(260, container.clientWidth || 600);
-    const yFmt = o.yFmt || ((v) => GT.fmt(v, o.yDec ?? 1));
-    const single = series.length === 1;
-    const m = { l: 46, r: single && o.endLabel !== false ? 62 : 18, t: 16, b: 28 };
-    let x0 = o.xDomain ? o.xDomain[0] : Math.min(...all.map((p) => p.x));
-    let x1 = o.xDomain ? o.xDomain[1] : Math.max(...all.map((p) => p.x));
-    if (x1 - x0 < DAY * 6) { x0 -= DAY * 3; x1 += DAY * 3; }
-    let y0 = Math.min(...all.map((p) => p.y)), y1 = Math.max(...all.map((p) => p.y));
-    (o.refLines || []).forEach((r) => { y0 = Math.min(y0, r.y); y1 = Math.max(y1, r.y); });
-    // Trajectoires cibles (segments inclinés), coupées aux bornes du graphique
-    const paths = (o.paths || []).map((pa) => {
-      const [a, b] = pa.points;
-      const xa = Math.max(a.x, x0), xb = Math.min(b.x, x1);
-      if (xb <= xa) return null;
-      const at = (x) => a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
-      return { ...pa, a: { x: xa, y: at(xa) }, b: { x: xb, y: at(xb) }, clipped: xb < b.x };
-    }).filter(Boolean);
-    paths.forEach((pa) => { y0 = Math.min(y0, pa.a.y, pa.b.y); y1 = Math.max(y1, pa.a.y, pa.b.y); });
-    const pad = (y1 - y0) * 0.08 || Math.abs(y1) * 0.02 || 1;
-    const ys = niceScale(o.zero ? 0 : y0 - pad, y1 + pad, H < 190 ? 3 : 5, o.zero);
-    const pw = W - m.l - m.r, ph = H - m.t - m.b;
-    const X = (v) => m.l + ((v - x0) / (x1 - x0)) * pw;
-    const Y = (v) => m.t + (1 - (v - ys.lo) / (ys.hi - ys.lo)) * ph;
 
-    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label || '' }, container);
-    const gGrid = svgEl('g', { class: 'grid' }, svg);
-    ys.ticks.forEach((v) => {
-      svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, gGrid);
-      const t = svgEl('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end', class: 'tick' }, gGrid);
-      t.textContent = yFmt(v);
-    });
-    svgEl('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: 'axis' }, svg);
-    timeTicks(x0, x1, Math.max(2, Math.floor(pw / 78))).forEach((tk) => {
-      const t = svgEl('text', { x: X(tk.t), y: H - 8, 'text-anchor': 'middle', class: 'tick' }, svg);
-      t.textContent = tk.label;
-    });
-
-    // Trous dans les données (ex. aucune pesée pendant des mois) : signalés, jamais inventés
-    const gap = (o.gapDays || 0) * DAY;
-    if (gap) {
-      series.forEach((s) => {
-        for (let i = 1; i < s.points.length; i++) {
-          const a = s.points[i - 1].x, b = s.points[i].x;
-          if (b - a > gap) {
-            const xa = X(a), xb = X(b);
-            svgEl('rect', { x: xa, y: m.t, width: xb - xa, height: ph, class: 'gap-band' }, svg);
-            if (xb - xa > 70) {
-              const t = svgEl('text', { x: (xa + xb) / 2, y: m.t + 14, 'text-anchor': 'middle', class: 'gap-label' }, svg);
-              t.textContent = o.gapLabel || 'pas de données';
-            }
-          }
-        }
-      });
-    }
-
-    // Événements (voyage, maladie…) : zone légère avec son titre, rappelée dans l'infobulle
-    const bands = (o.bands || []).map((b) => ({ ...b, a: Math.max(b.x0, x0), b: Math.min(b.x1 + DAY, x1) })).filter((b) => b.b > b.a);
-    const boxes = [];
-    bands.forEach((b) => {
-      const wpx = X(b.b) - X(b.a);
-      svgEl('rect', { x: X(b.a), y: m.t, width: Math.max(2, wpx), height: ph, class: 'event-band' }, svg);
-      // Titre en haut de la zone, seulement pour un événement de plusieurs jours et s'il ne chevauche pas un autre titre
-      if (b.label && wpx >= 6) {
-        const cx = (X(b.a) + X(b.b)) / 2, half = b.label.length * 3.3 + 4;
-        if (boxes.some(([l, r]) => cx - half < r && cx + half > l)) return;
-        boxes.push([cx - half, cx + half]);
-        const t = svgEl('text', { x: Math.min(W - m.r - half, Math.max(m.l + half, cx)), y: m.t + 26, 'text-anchor': 'middle', class: 'event-label' }, svg);
-        t.textContent = b.label;
-      }
-    });
-    (o.markers || []).forEach((mk) => {
-      // Un repère juste avant le début de l'axe (ex. début de phase le matin de la 1re pesée) est ramené au bord
-      const xm = mk.x < x0 && x0 - mk.x < 3 * DAY ? x0 : mk.x;
-      if (xm < x0 || xm > x1) return;
-      if (xm > x0) svgEl('line', { x1: X(xm), x2: X(xm), y1: m.t, y2: H - m.b, class: 'marker' }, svg);
-      const t = svgEl('text', { x: X(xm) + 5, y: m.t + 10, class: 'ref-label' }, svg);
-      t.textContent = mk.label;
-    });
-    paths.forEach((pa) => {
-      svgEl('line', { x1: X(pa.a.x), y1: Y(pa.a.y), x2: X(pa.b.x), y2: Y(pa.b.y), class: 'ref' }, svg);
-      const up = pa.b.y >= pa.a.y;
-      const t = svgEl('text', { x: X(pa.b.x) - 2, y: Y(pa.b.y) + (up ? -8 : 16), 'text-anchor': 'end', class: 'ref-label' }, svg);
-      t.textContent = pa.clipped ? pa.label : `${pa.endLabel || pa.label} ${yFmt(pa.b.y)}`;
-    });
-    (o.refLines || []).forEach((r) => {
-      svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(r.y), y2: Y(r.y), class: 'ref' }, svg);
-      const t = svgEl('text', { x: m.l + 6, y: Y(r.y) + (Y(r.y) > m.t + ph - 16 ? -6 : 14), 'text-anchor': 'start', class: 'ref-label' }, svg);
-      t.textContent = `${r.label} ${yFmt(r.y)}`;
-    });
-
-    series.forEach((s) => {
-      const segs = [[]];
-      s.points.forEach((p, i) => {
-        if (i && gap && p.x - s.points[i - 1].x > gap) segs.push([]);
-        segs[segs.length - 1].push(p);
-      });
-      segs.forEach((seg) => {
-        if (s.area && seg.length > 1) {
-          const d = `M${X(seg[0].x)},${Y(ys.lo)} ` + seg.map((p) => `L${X(p.x)},${Y(p.y)}`).join(' ') + ` L${X(seg[seg.length - 1].x)},${Y(ys.lo)} Z`;
-          svgEl('path', { d, fill: s.color, 'fill-opacity': 0.1, stroke: 'none' }, svg);
-        }
-        if (seg.length > 1) svgEl('path', { d: seg.map((p, i) => `${i ? 'L' : 'M'}${X(p.x)},${Y(p.y)}`).join(' '), class: 'line', stroke: s.color }, svg);
-      });
-      const showDots = s.points.length <= (o.maxDots || 70);
-      s.points.forEach((p, i) => {
-        const isLast = i === s.points.length - 1;
-        if (showDots || isLast || segs.some((g) => g.length === 1 && g[0] === p)) {
-          svgEl('circle', { cx: X(p.x), cy: Y(p.y), r: isLast ? 4.5 : 3.5, fill: s.color, class: 'dot' }, svg);
-        }
-      });
-    });
-
-    if (single && o.endLabel !== false) {
-      const p = series[0].points[series[0].points.length - 1];
-      const t = svgEl('text', { x: X(p.x) + 9, y: Y(p.y) + 4, class: 'end-label' }, svg);
-      t.textContent = yFmt(p.y) + (o.unit ? ' ' + o.unit : '');
-    }
-
-    // Survol : la ligne verticale se cale sur la mesure la plus proche
-    const xs = [...new Set(all.map((p) => p.x))].sort((a, b) => a - b);
-    const cross = svgEl('line', { y1: m.t, y2: H - m.b, class: 'crosshair', visibility: 'hidden' }, svg);
-    const hl = series.map((s) => svgEl('circle', { r: 5.5, fill: s.color, class: 'dot hl', visibility: 'hidden' }, svg));
-    const tip = tooltip(container);
-    const hit = svgEl('rect', { x: m.l, y: m.t, width: pw, height: ph, fill: 'transparent', tabindex: 0, class: 'hit' }, svg);
-    hit.setAttribute('aria-label', 'Parcourir les valeurs avec les flèches');
-    let idx = -1;
-    const showAt = (i) => {
-      idx = Math.max(0, Math.min(xs.length - 1, i));
-      const xv = xs[idx];
-      cross.setAttribute('x1', X(xv)); cross.setAttribute('x2', X(xv)); cross.setAttribute('visibility', 'visible');
-      const rows = [];
-      let topY = H;
-      series.forEach((s, k) => {
-        const p = s.points.find((q) => q.x === xv);
-        if (!p) { hl[k].setAttribute('visibility', 'hidden'); return; }
-        hl[k].setAttribute('cx', X(p.x)); hl[k].setAttribute('cy', Y(p.y)); hl[k].setAttribute('visibility', 'visible');
-        topY = Math.min(topY, Y(p.y));
-        rows.push({ color: s.color, value: yFmt(p.y) + (o.unit ? ' ' + o.unit : ''), label: series.length > 1 ? s.name : p.label || '' });
-      });
-      bands.forEach((b) => { if (xv >= b.x0 && xv < b.x1 + DAY) rows.push({ value: '📌 ' + b.name }); });
-      tip.show(X(xv), topY, (o.tipDate || ((t) => GT.fmtDate(t, 'long')))(xv), rows);
-    };
-    const hide = () => { cross.setAttribute('visibility', 'hidden'); hl.forEach((c) => c.setAttribute('visibility', 'hidden')); tip.hide(); };
-    hit.addEventListener('pointermove', (ev) => {
-      const r = svg.getBoundingClientRect();
-      const xv = x0 + ((ev.clientX - r.left - m.l) / pw) * (x1 - x0);
-      let best = 0;
-      xs.forEach((x, i) => { if (Math.abs(x - xv) < Math.abs(xs[best] - xv)) best = i; });
-      showAt(best);
-    });
-    hit.addEventListener('pointerleave', hide);
-    hit.addEventListener('blur', hide);
-    hit.addEventListener('keydown', (ev) => {
-      if (ev.key === 'ArrowRight') { showAt(idx < 0 ? 0 : idx + 1); ev.preventDefault(); }
-      if (ev.key === 'ArrowLeft') { showAt(idx < 0 ? xs.length - 1 : idx - 1); ev.preventDefault(); }
-      if (ev.key === 'Escape') hide();
-    });
-  };
-
-  /* ---------- Colonnes ----------
-     data: [{ label, value, tip }] ; opts: color, height, yFmt, labelEvery, avgLine */
-  GT.columnChart = function (container, o) {
-    container.replaceChildren();
-    container.classList.add('chart');
-    const data = o.data;
-    if (!data.length) return emptyState(container);
-    const H = o.height || 220, W = Math.max(260, container.clientWidth || 600);
-    const refs = [o.goalLine, o.avgLine].filter(Boolean);
-    const m = { l: 46, r: refs.length ? 92 : 14, t: o.capLabels ? 24 : 18, b: 28 };
-    const pw = W - m.l - m.r, ph = H - m.t - m.b;
-    const yFmt = o.yFmt || ((v) => GT.compact(v));
-    const maxV = Math.max(...data.map((d) => d.value), o.avgLine ? o.avgLine.y : 0, o.goalLine ? o.goalLine.y : 0);
-    const ys = niceScale(0, maxV || 1, H < 190 ? 3 : 4, true);
-    const Y = (v) => m.t + (1 - v / ys.hi) * ph;
-    const band = pw / data.length;
-    const bw = Math.max(2, Math.min(24, band - 2));
-    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label || '' }, container);
-    const g = svgEl('g', { class: 'grid' }, svg);
-    ys.ticks.forEach((v) => {
-      svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, g);
-      const t = svgEl('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end', class: 'tick' }, g);
-      t.textContent = yFmt(v);
-    });
-    const every = o.labelEvery || Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor(pw / 56))));
-    const tip = tooltip(container);
-    const bars = [];
-    data.forEach((d, i) => {
-      const cx = m.l + band * (i + 0.5);
-      const x = cx - bw / 2, y = Y(d.value), y0 = Y(0);
-      const r = Math.min(4, bw / 2, y0 - y);
-      if (d.value > 0) {
-        const p = `M${x},${y0} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${y0} Z`;
-        bars.push(svgEl('path', { d: p, fill: d.color || o.color, class: 'bar' }, svg));
-        if (o.capLabels) {
-          const t = svgEl('text', { x: cx, y: y - 6, 'text-anchor': 'middle', class: 'cap-label' }, svg);
-          t.textContent = yFmt(d.value);
-        }
-      } else bars.push(null);
-      if (i % every === 0) {
-        const t = svgEl('text', { x: cx, y: H - 8, 'text-anchor': 'middle', class: 'tick' }, svg);
-        t.textContent = d.short || d.label;
-      }
-      const hit = svgEl('rect', { x: m.l + band * i, y: m.t, width: band, height: ph, fill: 'transparent', tabindex: 0, class: 'hit' }, svg);
-      hit.setAttribute('aria-label', `${d.label} : ${d.tip || yFmt(d.value)}`);
-      const on = () => { bars.forEach((b) => b && b.classList.remove('on')); if (bars[i]) bars[i].classList.add('on'); tip.show(cx, Math.min(y, y0 - 4), d.label, [{ color: d.color || o.color, value: d.tip || yFmt(d.value) }]); };
-      const off = () => { if (bars[i]) bars[i].classList.remove('on'); tip.hide(); };
-      hit.addEventListener('pointerenter', on);
-      hit.addEventListener('focus', on);
-      hit.addEventListener('pointerleave', off);
-      hit.addEventListener('blur', off);
-    });
-    svgEl('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: 'axis' }, svg);
-    // Lignes de référence au-dessus des barres (avec un liseré pour rester lisibles), étiquettes dans la marge droite
-    const placed = [];
-    refs.forEach((r) => {
-      const yy = Y(r.y);
-      svgEl('line', { x1: m.l, x2: W - m.r + 4, y1: yy, y2: yy, class: 'ref-halo' }, svg);
-      svgEl('line', { x1: m.l, x2: W - m.r + 4, y1: yy, y2: yy, class: r === o.goalLine ? 'ref goal' : 'ref' }, svg);
-      let ly = yy + 4;
-      placed.forEach((py) => { if (Math.abs(py - ly) < 14) ly = py + (ly <= py ? -14 : 14); });
-      placed.push(ly);
-      const t = svgEl('text', { x: W - m.r + 8, y: ly, class: 'ref-label side' }, svg);
-      const t1 = svgEl('tspan', {}, t); t1.textContent = r.label + ' ';
-      const t2 = svgEl('tspan', { class: 'ref-value' }, t); t2.textContent = r.fmt ? r.fmt(r.y) : yFmt(r.y);
-    });
-  };
 
   /* ---------- Barre segmentée (répartition d'un tout) ---------- */
   GT.segbar = function (container, o) {
@@ -571,44 +337,6 @@
     });
   };
 
-  /* ---------- Horaires de sommeil : une barre par nuit, du coucher au lever ----------
-     nights : [{ jour, coucherMin (minutes depuis minuit la veille, +1440 si après minuit), leverMin, duree, label }] */
-  GT.sleepChart = function (container, o) {
-    container.replaceChildren();
-    container.classList.add('chart');
-    const N = o.nights;
-    if (!N.length) return emptyState(container);
-    const H = o.height || 260, W = Math.max(260, container.clientWidth || 600);
-    const m = { l: 46, r: 14, t: 14, b: 28 };
-    const pw = W - m.l - m.r, ph = H - m.t - m.b;
-    const top = Math.floor((Math.min(...N.map((x) => x.coucherMin)) - 30) / 60) * 60;
-    const bot = Math.ceil((Math.max(...N.map((x) => x.leverMin + 1440)) + 30) / 60) * 60;
-    const Y = (v) => m.t + ((v - top) / (bot - top)) * ph;
-    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label || '' }, container);
-    const g = svgEl('g', { class: 'grid' }, svg);
-    const step = bot - top > 12 * 60 ? 180 : 120;
-    for (let v = Math.ceil(top / step) * step; v <= bot; v += step) {
-      svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, g);
-      const tx = svgEl('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end', class: 'tick' }, g);
-      tx.textContent = `${String((v / 60) % 24).padStart(2, '0')} h`;
-    }
-    const band = pw / N.length, bw = Math.max(3, Math.min(16, band - 3));
-    const every = Math.max(1, Math.ceil(N.length / Math.max(2, Math.floor(pw / 52))));
-    const tip = tooltip(container);
-    const hm = (v) => `${String(Math.floor(v / 60) % 24).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`;
-    N.forEach((x, i) => {
-      const cx = m.l + band * (i + 0.5), y0 = Y(x.coucherMin), y1 = Y(x.leverMin + 1440);
-      const bar = svgEl('rect', { x: cx - bw / 2, y: y0, width: bw, height: Math.max(2, y1 - y0), rx: Math.min(4, bw / 2), fill: x.short ? o.colorShort : o.color, class: 'bar' }, svg);
-      if (i % every === 0) { const tx = svgEl('text', { x: cx, y: H - 8, 'text-anchor': 'middle', class: 'tick' }, svg); tx.textContent = x.label; }
-      const hit = svgEl('rect', { x: m.l + band * i, y: m.t, width: band, height: ph, fill: 'transparent', tabindex: 0, class: 'hit' }, svg);
-      const txt = `${hm(x.coucherMin)} → ${hm(x.leverMin)} · ${Math.floor(x.duree / 60)} h ${String(x.duree % 60).padStart(2, '0')}`;
-      hit.setAttribute('aria-label', `${x.long} : ${txt}`);
-      const on = () => { bar.classList.add('on'); tip.show(cx, y0, x.long, [{ color: x.short ? o.colorShort : o.color, value: txt, label: x.score !== null && x.score !== undefined ? `score ${x.score}` : '' }]); };
-      const off = () => { bar.classList.remove('on'); tip.hide(); };
-      hit.addEventListener('pointerenter', on); hit.addEventListener('focus', on);
-      hit.addEventListener('pointerleave', off); hit.addEventListener('blur', off);
-    });
-  };
 
   /* ---------- Suivi d'une mesure : une courbe, tout dessus ----------
      La couleur suit la phase (sèche, prise de masse…). En haut, la valeur : la dernière, ou celle
@@ -634,7 +362,7 @@
     read(last, false);
     if (pts.length < 2) { h('p', 'track-empty', 'La courbe apparaîtra dès ta prochaine mesure.', container); return; }
 
-    const H = o.height || 320, W = Math.max(260, container.clientWidth || 600), m = { l: o.tick ? 42 : 34, r: 10, t: o.goal ? 44 : 30, b: allZones.some((z) => z.label) ? 58 : 30 };
+    const H = o.height || 320, W = Math.max(260, container.clientWidth || 600), m = { l: o.tick ? 42 : 34, r: 10, t: o.goal ? 30 : 24, b: allZones.some((z) => z.label) ? 58 : 30 };
     let [x0, x1] = o.xDomain || [first.x, last.x];
     if (x1 - x0 < DAY * 6) { x0 -= DAY * 3; x1 += DAY * 3; }
     const pw = W - m.l - m.r, ph = H - m.t - m.b, X = (v) => m.l + ((v - x0) / (x1 - x0)) * pw;
@@ -788,6 +516,7 @@
      L'altitude est le poids. La chèvre est à la dernière pesée, le drapeau à l'objectif.
      o : weights [{ t, poids }], goal { y, x } | null, now, note { t, label } | null, height */
   const GOAT = 'M12 40C16 31 34 32 48 32C58 32 62 26 66 18L70 12C74 9 80 10 84 14L93 22C95 25 92 28 88 27L80 27C78 34 76 42 72 50C70 55 66 58 62 59L20 58C12 56 9 48 12 40ZM85 26L83 39L78 27ZM75 12C68-5 48-6 42 9C50 2 62 4 67 17ZM71 16L59 19L69 23ZM14 40L5 31L18 34ZM18 54L18 88L24 88L30 57ZM31 57L34 88L40 88L41 57ZM52 57L52 88L58 88L62 57ZM61 56L68 87L74 86L71 50Z';
+  GT.GOAT = GOAT;
   GT.mountain = function (container, o) {
     container.replaceChildren();
     const W = Math.max(300, container.clientWidth || 390), H = o.height || 340, top = 64, low = H - 78;

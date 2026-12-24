@@ -12,14 +12,17 @@ Le fichier est lu dans le navigateur : rien n'est envoyé sur internet.
 
 ## Sur téléphone (recommandé)
 
-GOATrack s'installe comme une app : ouvre son adresse dans Chrome, puis **Plus → Installer l'app** (ou menu ⋮ → « Installer l'application »). Elle fonctionne ensuite hors connexion.
+GOATrack s'installe comme une app : ouvre son adresse dans Chrome, puis menu **☰ → Installer l'app** (ou menu ⋮ de Chrome → « Installer l'application »). Elle fonctionne ensuite hors connexion. Un appui long sur l'icône propose trois raccourcis : pesée, nuit, séance.
 
-- **Première fois** : onglet Données → « Restaurer depuis un fichier Excel » → choisis ta sauvegarde `GOATrack_base.xlsx` (par exemple depuis Google Drive).
-- **Chaque semaine** : exporte depuis Hevy (Profil → Réglages → Exporter et importer des données → Exporter les entraînements) et depuis l'app de la balance, puis onglet Données → « Choisir les exports ». Seules les séances et pesées absentes sont ajoutées.
-- **Texte Hevy** : dans Hevy, Partager → Copier le texte, puis onglet Données → colle-le dans le cadre. L'app affiche les séances lues, propose d'ajouter durée et fréquence cardiaque, et ignore celles déjà présentes. Un export .csv importé plus tard complète la durée manquante.
-- **Sommeil** : une fois par semaine, onglet Données → Saisie rapide → Sommeil : recopie l'heure de coucher, l'heure de lever et le score de tes 7 dernières nuits (écran Sommeil de Samsung Health). L'onglet Sommeil montre la durée, les horaires, la régularité et le lien avec tes séances.
-- **Historique du sommeil** : export Samsung Health (Réglages → Télécharger les données personnelles), puis « Choisir les exports » avec les trois fichiers `…shealth.sleep…`, `…sleep_stage…` et `…vitality_score…`. Seules les nuits mesurées par la montre sont ajoutées, une par jour de réveil ; les heures saisies à la main sont conservées.
-- **Saisie rapide** (onglet Données) : mensurations, événements, objectifs. Fréquence cardiaque et ressenti : dans la fiche de chaque séance.
+Le bouton **+** en bas de l'écran ouvre toutes les saisies, depuis n'importe quel onglet. Chaque ajout, modification ou suppression peut être annulé juste après.
+
+- **Première fois** : « Charger ma sauvegarde » → choisis ta sauvegarde `GOATrack_base.xlsx` (par exemple depuis Google Drive).
+- **Chaque semaine** : exporte depuis Hevy (Profil → Réglages → Exporter et importer des données → Exporter les entraînements) et depuis l'app de la balance, puis ☰ → Données → « Choisir des fichiers ». Seules les séances et pesées absentes sont ajoutées.
+- **Texte Hevy** : dans Hevy, Partager → Copier le texte, puis **+** → Séance → « Coller le texte ». L'app affiche les séances lues, propose d'ajouter durée et fréquence cardiaque, et ignore celles déjà présentes. Un export .csv importé plus tard complète la durée manquante.
+- **Sommeil** : une fois par semaine, **+** → Sommeil : recopie l'heure de coucher, l'heure de lever et le score de tes 7 dernières nuits (écran Sommeil de Samsung Health). L'onglet Sommeil montre la durée, les horaires, la régularité et le lien avec tes séances.
+- **Historique du sommeil** : export Samsung Health (Réglages → Télécharger les données personnelles), puis « Choisir des fichiers » avec les trois fichiers `…shealth.sleep…`, `…sleep_stage…` et `…vitality_score…`. Seules les nuits mesurées par la montre sont ajoutées, une par jour de réveil ; les heures saisies à la main sont conservées.
+- **Pesée** : **+** → Poids, puis glisse la règle ou touche le chiffre. Les autres mesures de la balance sont facultatives.
+- **Mesures, événements, objectifs** : même bouton **+**. Fréquence cardiaque et ressenti : dans la fiche de chaque séance.
 - **Sauvegarde** : onglet Données → « Envoyer vers Drive » (ou « Télécharger le fichier »). Un rappel s'affiche dans « À faire » sur l'accueil quand des modifications ne sont pas sauvegardées.
 
 Les données restent dans le navigateur du téléphone (IndexedDB). Elles disparaissent si tu effaces les données du navigateur ou changes de téléphone : la sauvegarde Excel sert à les retrouver, sur téléphone comme sur PC.
@@ -47,12 +50,14 @@ Dépendances : Python 3 avec `openpyxl` et `xlrd` (installées automatiquement p
 
 ## Onglets
 
+Chaque onglet a son heure de la journée : la même montagne, sous un autre ciel.
+
 - **Accueil** : poids du jour sur sa montagne (le relief est la courbe de poids, le drapeau est l'objectif), sommeil, niveau GOAT, « À faire » (ce qui reste à saisir ou importer) et « À retenir » (à surveiller, puis ce qui va bien).
 - **Poids** : un seul grand graphique coloré par phase (plus haut, plus bas, objectif, événements), avec dessous la liste des mesures de composition ; toucher une ligne l'affiche dans le graphique, glisser le doigt donne la valeur de chaque date. Même principe pour les mensurations.
-- **Séances** : semaine en cours, barres par type de séance (chaque type a sa couleur et sert de filtre), calendrier ou muscles, dernières séances.
-- **Exercices** : un graphique par exercice (1RM estimé, charge max, reps, poids soulevé), comparaison avec le poids, derniers records et liste filtrable par muscle.
-- **Niveau GOAT** : XP, niveaux et badges.
-- **Données** : une carte « Ajouter » (poids, sommeil, séance, mensurations, événement, objectif), avec le minimum visible et toutes les mesures en option ; import de fichiers ; sauvegarde Excel.
+- **Séances** : la barre de la semaine (un disque de couleur par type de séance fait), calendrier ou muscles, dernières séances. La fiche d'une séance montre les séries, les records et le ressenti.
+- **Exercices** (à côté de Séances) : recherche d'un exercice, graphique (1RM estimé, charge max, reps, poids soulevé), comparaison avec le poids, derniers records.
+- **Sommeil** : les sept dernières nuits en sommets, l'objectif en ligne, puis durée, horaires, score, énergie et cœur.
+- **Rétro, Niveau GOAT, Données** : dans le menu ☰ sur téléphone, dans la barre du haut sur PC.
 
 ## Calculs
 
@@ -75,4 +80,5 @@ Le dossier `data/` et les fichiers Excel ou CSV sont exclus de Git (voir `.gitig
 - `manifest.webmanifest`, `sw.js`, `icons/` : installation sur téléphone et fonctionnement hors ligne
 - `js/model.js` : calculs, records, niveaux et badges
 - `js/charts.js` : graphiques SVG
+- `js/scenes.js` : décors (montagnes, barre, sentier des niveaux) et écussons
 - `js/app.js` : onglets et vues

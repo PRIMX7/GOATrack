@@ -8,7 +8,21 @@
     ['accueil', 'Accueil'], ['poids', 'Poids'], ['seances', 'Séances'],
     ['exercices', 'Exercices'], ['sommeil', 'Sommeil'], ['retro', 'Rétro'], ['goat', 'Niveau GOAT'], ['donnees', 'Données'],
   ];
-  const BOTTOM = [['accueil', 'Accueil', 'M4 11L12 4L20 11V20H4Z'], ['poids', 'Poids', 'M4 17L10 11L14 14L20 6'], ['seances', 'Séances', 'M3 12H21M6 7V17M18 7V17'], ['sommeil', 'Sommeil', 'M19 14A8 8 0 1 1 10 5A6.5 6.5 0 0 0 19 14Z'], ['plus', 'Plus', 'M5 7H19M5 12H19M5 17H19']];
+  const BOTTOM = [['accueil', 'Accueil', 'home'], ['poids', 'Poids', 'scale'], null, ['seances', 'Séances', 'dumbbell'], ['sommeil', 'Sommeil', 'moon']];
+  const ICONS = {
+    home: 'M4 11L12 4L20 11V20H4Z', scale: 'M5.5 4.5H18.5L20 6V18.5L18.5 20H5.5L4 18.5V6ZM8 12A4 4 0 0 1 16 12ZM12 12L13.6 9.6', dumbbell: 'M9 12H15M6.2 6V18M9 8V16M15 8V16M17.8 6V18M3.4 10V14M20.6 10V14',
+    moon: 'M19 14A8 8 0 1 1 10 5A6.5 6.5 0 0 0 19 14Z', plus: 'M12 4.5V19.5M4.5 12H19.5', menu: 'M4 7H20M4 12H20M4 17H20', ruler: 'M2.5 8.5H21.5V16H2.5ZM6.5 8.5V12M10.2 8.5V11M13.8 8.5V12M17.5 8.5V11',
+    calendar: 'M4.5 6H19.5V20H4.5ZM4.5 10.5H19.5M9 3.5V7.5M15 3.5V7.5', flag: 'M6 21V4H18.5L15 8.5L18.5 13H6', trend: 'M4 17L10 11L13.5 14.5L20 7M15 7H20V12', peaks: 'M2.5 19L9 7.5L13 14.5L15.5 11L21.5 19Z',
+    trophy: 'M8 4H16V11A4 4 0 0 1 8 11ZM8 6H4.5A3.5 3.5 0 0 0 8 10M16 6H19.5A3.5 3.5 0 0 1 16 10M12 15V19M8.5 19.5H15.5', data: 'M4 7L12 3.5L20 7L12 10.5ZM4 12L12 15.5L20 12M4 16.5L12 20L20 16.5',
+    sun: 'M12 8A4 4 0 1 0 12 16A4 4 0 1 0 12 8ZM12 2.5V4.5M12 19.5V21.5M2.5 12H4.5M19.5 12H21.5M5.3 5.3L6.7 6.7M17.3 17.3L18.7 18.7M18.7 5.3L17.3 6.7M6.7 17.3L5.3 18.7',
+    table: 'M4 5H20V19H4ZM4 10H20M4 14.5H20M10 10V19', chart: 'M4 4.5V19.5H20M8 15L11.5 10.5L14.5 13L19 7', expand: 'M14 4H20V10M20 4L14 10M10 20H4V14M4 20L10 14', close: 'M6 6L18 18M18 6L6 18',
+    install: 'M12 4V15M7.5 10.5L12 15L16.5 10.5M5 19.5H19', file: 'M6 3.5H14L18.5 8V20.5H6ZM14 3.5V8H18.5M12.2 17.5V11.5M9.5 14L12.2 11.3L15 14', search: 'M10.5 4A6.5 6.5 0 1 0 10.5 17A6.5 6.5 0 1 0 10.5 4ZM15.5 15.5L20 20', down: 'M5 9L12 16L19 9', right: 'M9 5L16 12L9 19', left: 'M15 5L8 12L15 19', heart: 'M12 20L4.5 12A4.6 4.6 0 0 1 12 6.8A4.6 4.6 0 0 1 19.5 12Z', undo: 'M8 5L4 9L8 13M4 9H14A5 5 0 0 1 14 19H9',
+  };
+  function icon(name, parent, cls) {
+    const s = GT.svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', class: 'ico' + (cls ? ' ' + cls : '') }, parent);
+    GT.svgEl('path', { d: ICONS[name] }, s);
+    return s;
+  }
   const RANGES = [['3m', '3 mois', 3], ['6m', '6 mois', 6], ['1a', '1 an', 12], ['tout', 'Tout', null]];
   const MAIN_GROUPS = ['Pectoraux', 'Dos', 'Jambes', 'Épaules', 'Biceps', 'Triceps'];
 
@@ -25,6 +39,43 @@
   const draw = (fn, el, opts) => { el.__chart = { fn, opts }; queue.push(() => fn(el, opts)); };
   const kgOrT = (v) => (Math.abs(v) >= 1000 ? `${fmt(v / 1000, 1)} t` : `${fmt(v)} kg`);
 
+  /* ---------- Volet, messages et annulation ----------
+     Un seul volet pour ajouter, choisir un exercice et ouvrir le menu : on ne quitte jamais la page en cours. */
+  const sheet = () => document.getElementById('sheet');
+  function openSheet(title, build, cls = '') {
+    const d = sheet(), box = d.querySelector('.sheet-body'), again = d.open && d.dataset.kind === title, y = again ? box.scrollTop : 0;
+    d.className = 'sheet ' + cls; d.dataset.kind = title; d.querySelector('.sheet-title').textContent = title;
+    box.replaceChildren(); box.removeAttribute('id');
+    if (!d.open) { d.showModal(); document.documentElement.classList.add('locked'); }
+    build(box); box.scrollTop = y;
+  }
+  const closeSheet = () => { if (sheet().open) sheet().close(); };
+  let toastTimer = 0;
+  /** Message court en bas de l'écran ; undo : propose de revenir à l'état d'avant. */
+  function toast(text, { undo = false, note } = {}) {
+    clearTimeout(toastTimer); document.querySelectorAll('.toast').forEach((e) => e.remove());
+    const t = h('div', 'toast', null, document.querySelector('dialog[open]') || document.body), s = h('span', null, null, t); t.setAttribute('role', 'status');
+    h('strong', null, text, s); if (note) h('small', null, note, s);
+    if (undo && state.undo) { const b = h('button', null, 'Annuler', t); b.type = 'button'; b.addEventListener('click', undoLast); }
+    toastTimer = setTimeout(() => t.remove(), undo ? 8000 : 4000);
+  }
+  const copy = (o) => (window.structuredClone ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
+  async function undoLast() {
+    if (!state.undo) return;
+    state.base = state.undo; state.undo = null;
+    await commit(); state.undo = null;
+    if (sheet().open) closeSheet();
+    toast('Annulé');
+  }
+  /** Question simple avant une action définitive. */
+  function askFirst(title, text, label, run) {
+    openSheet(title, (box) => {
+      h('p', 'sheet-text', text, box);
+      const r = h('div', 'btn-row', null, box), a = h('button', 'danger', label, r), b = h('button', 'ghost', 'Ne rien changer', r);
+      a.type = b.type = 'button'; a.addEventListener('click', () => { closeSheet(); run(); }); b.addEventListener('click', closeSheet);
+    });
+  }
+
   /* ---------- Petits composants ---------- */
   function card(parent, { title, sub, cls, table, legend, expand = true } = {}) {
     const el = h('section', 'card' + (cls ? ' ' + cls : ''), null, parent);
@@ -32,24 +83,16 @@
     const titles = h('div', null, null, head);
     if (title) h('h3', null, title, titles);
     if (sub) h('p', 'sub', sub, titles);
-    const actions = h('div', 'card-actions', null, head);
+    const actions = h('div', 'card-actions', null, head), act = (ic, label) => { const b = h('button', 'icon-btn', null, actions); b.type = 'button'; b.title = label; b.setAttribute('aria-label', `${label}, ${title || 'carte'}`); icon(ic, b); return b; };
     const body = h('div', 'card-body', null, el);
-    if (expand) {
-      const xb = h('button', 'ghost small icon', '⤢', actions);
-      xb.type = 'button';
-      xb.title = 'Agrandir';
-      xb.setAttribute('aria-label', `Agrandir ${title || 'la carte'}`);
-      xb.addEventListener('click', () => openExpand(el, title, sub));
-    }
+    const btn = table ? act('table', 'Tableau') : null;
+    if (expand) act('expand', 'Agrandir').addEventListener('click', () => openExpand(el, title, sub));
     if (legend) {
       const lg = h('div', 'legend', null, el);
       el.insertBefore(lg, body);
       legend.forEach((l) => { const it = h('span', 'legend-item', null, lg); const k = h('span', 'legend-key' + (l.dash ? ' dash' : ''), null, it); k.style.background = l.dash ? '' : l.color; h('span', null, l.name, it); });
     }
     if (table) {
-      const btn = h('button', 'ghost small', 'Tableau', actions);
-      actions.insertBefore(btn, actions.firstChild);
-      btn.type = 'button';
       btn.setAttribute('aria-pressed', 'false');
       const tbl = h('div', 'card-table', null, el);
       tbl.hidden = true;
@@ -58,7 +101,7 @@
         if (show && !tbl.childElementCount) { const t = table(); GT.table(tbl, t.cols, t.rows); }
         tbl.hidden = !show;
         body.hidden = show;
-        btn.textContent = show ? 'Graphique' : 'Tableau';
+        btn.title = show ? 'Graphique' : 'Tableau'; btn.replaceChildren(); icon(show ? 'chart' : 'table', btn);
         btn.setAttribute('aria-pressed', String(show));
       });
     }
@@ -86,20 +129,6 @@
       body.__chart.fn(c, big);
       extras.forEach((x) => { const c2 = h('div', 'expand-extra', null, holder); x.__chart.fn(c2, { ...x.__chart.opts, height: Math.max(160, Math.round(window.innerHeight * 0.25)) }); });
     } else holder.appendChild(body.cloneNode(true));
-  }
-
-  function tile(parent, { label, value, unit, delta, good, note }) {
-    const el = h('div', 'tile', null, parent);
-    h('div', 'tile-label', label, el);
-    const v = h('div', 'tile-value', null, el);
-    h('span', null, value, v);
-    if (unit) h('span', 'unit', unit, v);
-    if (delta) {
-      const cls = good === true ? 'good' : good === false ? 'bad' : 'neutral';
-      h('div', 'tile-delta ' + cls, delta, el);
-    }
-    if (note) h('div', 'tile-note', note, el);
-    return el;
   }
 
   function meter(parent, frac, label) {
@@ -202,13 +231,13 @@
     const list = m.phases.filter((p) => p.cible !== null && p.debut <= now);
     if (!list.length) return;
     h('h2', 'section-title', 'Tes objectifs', root);
-    const grid = h('div', 'goals', null, root), kg = (v) => `${fmt(v, 1)} kg`, date = (t) => GT.fmtDate(t).slice(0, 10);
+    const grid = h('div', 'goals', null, root), kg = (v) => `${fmt(v, 1)} kg`, date = (t) => GT.fmtDate(t);
     [...list].reverse().forEach((p) => {
       const st = phaseStats(m, p, now), c = h('section', 'goal' + (st.done ? '' : ' current'), null, grid);
       c.style.setProperty('--phase', `var(${phaseVar(p)})`);
       const hd = h('div', 'goal-head', null, c), ht = h('div', null, null, hd);
       h('h3', null, p.phase, ht); h('span', 'muted', p.fin ? `du ${date(p.debut)} au ${date(p.fin)}` : `depuis le ${date(p.debut)}`, ht);
-      h('span', 'pill' + (st.reached ? ' gold' : ''), st.reached ? 'Atteint 🏆' : st.done ? 'Terminé' : 'En cours', hd);
+      h('span', 'pill' + (st.reached ? ' gold' : ''), st.reached ? 'Atteint' : st.done ? 'Terminé' : 'En cours', hd);
       // Le chiffre qui compte : ce qui reste à faire, ou le résultat une fois la période finie
       const cur = st.last ? st.last.poids : null, rest = cur === null ? null : p.cible - cur, big = h('p', 'goal-big', null, c);
       if (cur === null) { h('strong', null, kg(p.cible), big); h('span', null, 'à atteindre, aucune pesée sur la période', big); } else if (st.done && st.change !== null) { h('strong', null, `${GT.fmtSigned(st.change)} kg`, big); h('span', null, st.reached ? `objectif de ${kg(p.cible)} atteint` : `fini à ${fmt(Math.abs(rest), 1)} kg de l’objectif`, big); } else if (st.reached || Math.abs(rest) < 0.05) { h('strong', null, kg(cur), big); h('span', null, 'objectif atteint, à tenir', big); } else { h('strong', null, `${fmt(Math.abs(rest), 1)} kg`, big); h('span', null, `encore ${rest > 0 ? 'à prendre' : 'à perdre'}`, big); }
@@ -251,25 +280,45 @@
   const avgOf = (arr) => arr.reduce((a, v) => a + v, 0) / arr.length;
   const durTxt = (min) => `${Math.floor(Math.round(min) / 60)} h ${String(Math.round(min) % 60).padStart(2, '0')}`;
   const CAT_SHORT = { 'Push (Pecs / Épaules / Triceps)': 'Push', 'Pull (Dos / Biceps)': 'Pull', Jambes: 'Jambes', 'Haut du corps / Super set': 'Haut du corps' };
-  function openEntry(tab) {
-    state.entryTab = tab; state.sleepOffset = 0; state.nightDay = null; state.editW = null; go('donnees');
-    const el = document.getElementById('saisie'); if (el) el.scrollIntoView({ block: 'start' });
+  const KINDS = [['poids', 'Poids', 'scale'], ['sommeil', 'Sommeil', 'moon'], ['seance', 'Séance', 'dumbbell'], ['mesure', 'Mesures', 'ruler'], ['event', 'Événement', 'calendar'], ['phase', 'Objectif', 'flag']];
+  /** Le « + » devine ce que tu viens ajouter : l'onglet ouvert d'abord, sinon ce qui manque aujourd'hui. */
+  function guessKind() {
+    const m = state.model, today = GT.dayStart(GT.nowNaive()), by = { poids: 'poids', seances: 'seance', exercices: 'seance', sommeil: 'sommeil' }[state.tab];
+    if (by) return by;
+    if (!m.weights.some((x) => GT.dayStart(x.t) === today)) return 'poids';
+    return m.sleep.some((x) => x.jour === today) ? 'seance' : 'sommeil';
   }
+  function openAdd(kind, opts = {}) {
+    state.entryTab = kind || guessKind(); state.entryFull = state.entryFull || {};
+    if (!opts.keep) { state.sleepOffset = opts.off || 0; state.nightDay = opts.day || null; state.editW = opts.edit || null; }
+    const T = state.entryTab, now = GT.nowNaive();
+    openSheet(state.editW ? 'Modifier la pesée' : 'Ajouter', (box) => {
+      box.id = 'saisie';
+      if (!state.editW) {
+        const nav = h('div', 'kinds', null, box); nav.setAttribute('role', 'group'); nav.setAttribute('aria-label', 'Que veux-tu ajouter ?');
+        KINDS.forEach(([k, l, ic]) => { const b = h('button', null, null, nav); b.type = 'button'; b.setAttribute('aria-pressed', String(k === T)); icon(ic, b); h('span', null, l, b); b.addEventListener('click', () => openAdd(k)); });
+      }
+      if (T === 'seance') hevyText(box);
+      else { const form = h('form', 'qform', null, box); form.dataset.kind = T; entryForm[T](form, { B: state.base, now, today: GT.dayStart(now) }); }
+      if (!state.editW && FILE_FOR[T]) exportsZone(box, T);
+    });
+  }
+  const redoAdd = () => openAdd(state.entryTab, { keep: true });
 
   function todos(m) {
     const now = GT.nowNaive(), today = GT.dayStart(now), wk = GT.weekStart(now), out = [];
     const done = m.sessions.filter((s) => s.start >= wk).length;
-    if (m.goalSessions && done < m.goalSessions) out.push({ t: 'Séances de la semaine', d: done ? 'Colle le texte Hevy après chaque séance' : 'Déjà commencé ? Colle le texte Hevy', pips: [done, m.goalSessions], a: 'Ajouter', f: () => openEntry('seance') });
+    if (m.goalSessions && done < m.goalSessions) out.push({ t: 'Séances de la semaine', d: done ? 'Colle le texte Hevy après chaque séance' : 'Déjà commencé ? Colle le texte Hevy', pips: [done, m.goalSessions], a: 'Ajouter', f: () => openAdd('seance') });
     const we = m.weights.filter((x) => x.t >= wk).length;
-    if (we < 3) out.push({ t: 'Pesées de la semaine', d: 'Le matin à jeun, pour mesurer ton rythme', pips: [we, 3], a: 'Saisir', f: () => openEntry('poids') });
+    if (we < 3) out.push({ t: 'Pesées de la semaine', d: 'Le matin à jeun, pour mesurer ton rythme', pips: [we, 3], a: 'Saisir', f: () => openAdd('poids') });
     const tt = lastMeasure(m, 'taille'), td = tt ? Math.round((today - GT.dayStart(tt.t)) / DAY) : null;
-    if (td === null || td >= 7) out.push({ t: 'Tour de taille', d: td === null ? 'Une première mesure pour suivre ta prise' : `Dernière mesure il y a ${td} jours`, a: 'Saisir', f: () => openEntry('mesure') });
+    if (td === null || td >= 7) out.push({ t: 'Tour de taille', d: td === null ? 'Une première mesure pour suivre ta prise' : `Dernière mesure il y a ${td} jours`, a: 'Saisir', f: () => openAdd('mesure') });
     const ln = m.sleep[m.sleep.length - 1], sd = ln ? Math.round((today - ln.jour) / DAY) : null;
-    if (sd === null || sd >= 7) out.push({ t: 'Nuits de la semaine', d: sd === null ? 'Recopie tes nuits depuis Samsung Health' : `Dernière nuit saisie il y a ${sd} jours`, a: 'Saisir', f: () => openEntry('sommeil') });
+    if (sd === null || sd >= 7) out.push({ t: 'Nuits de la semaine', d: sd === null ? 'Recopie tes nuits depuis Samsung Health' : `Dernière nuit saisie il y a ${sd} jours`, a: 'Saisir', f: () => openAdd('sommeil') });
     const uncl = Object.values(state.base.groups).filter((g) => g === 'À classer').length;
-    if (uncl) out.push({ t: 'Exercices à classer', d: `${plural(uncl, 'nouvel exercice', 'nouveaux exercices')} sans groupe musculaire`, a: 'Classer', f: () => go('donnees') });
+    if (uncl) out.push({ t: 'Exercices à classer', d: `${plural(uncl, 'nouvel exercice', 'nouveaux exercices')} sans groupe musculaire`, a: 'Classer', f: openClassify });
     const b = backupState();
-    if (b.pending) out.push({ t: 'Sauvegarde Excel', d: b.at ? `Dernière sauvegarde il y a ${plural(b.age, 'jour', 'jours')}` : 'Aucune sauvegarde pour l’instant', a: 'Sauvegarder', f: () => go('donnees') });
+    if (b.pending) out.push({ t: 'Sauvegarde Excel', d: b.at ? `Dernière sauvegarde il y a ${plural(b.age, 'jour', 'jours')}` : 'Aucune sauvegarde pour l’instant', a: 'Sauvegarder', f: () => { go('donnees'); const s = document.getElementById('sauvegarde'); if (s) s.scrollIntoView({ block: 'center' }); } });
     return out;
   }
 
@@ -365,63 +414,53 @@
     const dlg = document.getElementById('session-dialog');
     const box = dlg.querySelector('.dialog-body');
     box.replaceChildren();
-    h('p', 'eyebrow', s.categorie, box);
-    h('h2', null, s.titre || 'Séance', box);
-    h('p', 'sub', `${GT.fmtDate(s.start, 'long')} · ${GT.fmtDate(s.start, 'time')}${s.end ? ' – ' + GT.fmtDate(s.end, 'time') : ''}`, box);
+    const prs = state.model.prs.filter((p) => p.sid === s.id), kg = (v) => fmt(v, v % 1 ? 1 : 0);
+    const top = h('header', 'sess-head', null, box); top.style.setProperty('--slot', typeColor(s.categorie));
+    h('h2', null, s.titre || 'Séance', top);
+    h('p', null, `${GT.fmtDate(s.start, 'long')}, ${GT.fmtDate(s.start, 'time')}${s.end ? ' à ' + GT.fmtDate(s.end, 'time') : ''}`, top);
+    const figs = h('div', 'figs', null, box), fig = (v, l) => { const d = h('div', null, null, figs); h('strong', null, v, d); h('span', null, l, d); };
+    if (s.duree !== null) fig(minToH(s.duree), 'de séance');
+    fig(kgOrT(s.volume), 'soulevés'); fig(fmt(s.series), s.echec ? `séries, dont ${s.echec} à l’échec` : 'séries');
+    fig(fmt(prs.length), prs.length > 1 ? 'records battus' : 'record battu');
+    if (s.distance) fig(`${fmt(s.distance, 2)} km`, 'parcourus');
     if (s.description) h('p', 'quote', s.description, box);
-    const tiles = h('div', 'tiles compact', null, box);
-    tile(tiles, { label: 'Durée', value: s.duree !== null ? minToH(s.duree) : '–' });
-    tile(tiles, { label: 'Exercices', value: fmt(s.exercices) });
-    tile(tiles, { label: 'Séries', value: fmt(s.series), note: `${s.echec} à l'échec` });
-    tile(tiles, { label: 'Volume', value: kgOrT(s.volume) });
-    if (s.distance) tile(tiles, { label: 'Distance', value: fmt(s.distance, 2), unit: 'km' });
-    if (s.fc) tile(tiles, { label: 'Fréquence cardiaque', value: fmt(s.fc), unit: 'bpm', note: 'moyenne de la séance' });
-    // Saisie de ce que Hevy n'exporte pas : fréquence cardiaque moyenne et ressenti
+    // Ce que Hevy n'exporte pas : ressenti et cœur, enregistrés dès qu'on y touche
     const raw = state.base && state.base.sessions.find((x) => x.id === s.id);
     if (raw) {
-      const f = h('form', 'qform inline', null, box);
-      const lf = h('label', 'qfield', null, f); h('span', null, 'FC moyenne (bpm)', lf);
-      const fi = h('input', null, null, lf); fi.type = 'number'; fi.inputMode = 'numeric'; fi.min = 40; fi.max = 220; fi.value = raw.fc ?? '';
-      const lr = h('label', 'qfield', null, f); h('span', null, 'Ressenti (1-5)', lr);
-      const ri = h('select', null, null, lr);
-      [['', '–'], ['1', '1 · nul'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5 · GOAT']].forEach(([v, l]) => { const o = h('option', null, l, ri); o.value = v; if (String(raw.ressenti ?? '') === v) o.selected = true; });
-      const sb = h('button', 'ghost', 'Enregistrer', f); sb.type = 'submit';
-      f.onsubmit = async (e) => {
-        e.preventDefault();
-        raw.fc = fi.value === '' ? null : +fi.value;
-        raw.ressenti = ri.value === '' ? null : +ri.value;
-        await commit();
-        openSession(s.id);
-      };
-    }
-    const prs = state.model.prs.filter((p) => p.sid === s.id);
-    if (prs.length) {
-      const p = h('div', 'pr-strip', null, box);
-      h('strong', null, `🏆 ${plural(prs.length, 'record', 'records')} : `, p);
-      h('span', null, prs.map((r) => `${r.exercice} (${fmt(r.value, 1)} kg)`).join(' · '), p);
+      const f = h('div', 'feel', null, box), g = h('div', 'feel-row', null, f);
+      h('span', 'feel-label', 'Ton ressenti', g);
+      const sg = h('div', 'feel-steps', null, g); sg.setAttribute('role', 'group'); sg.setAttribute('aria-label', 'Ressenti de 1 à 5');
+      const keep = async (k, v, msg) => { raw[k] = v; await commit(); openSession(s.id); toast(msg, { undo: true }); };
+      ['Nul', 'Bof', 'Correct', 'Fort', 'GOAT'].forEach((l, i) => {
+        const on = raw.ressenti === i + 1, b = h('button', null, null, sg); b.type = 'button'; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', `${i + 1} sur 5, ${l}`);
+        const v = GT.svgEl('svg', { viewBox: '0 0 40 30', 'aria-hidden': 'true' }, b), y = 24 - i * 5; GT.svgEl('polygon', { points: `4,28 ${17},${y} 22,${y + 6 > 27 ? 27 : y + 4} 36,28` }, v); if (i > 2) GT.svgEl('polygon', { points: `17,${y} 13.5,${y + 6} 17,${y + 4.5} 20.5,${y + 6.5}`, class: 'snow' }, v);
+        h('span', null, l, b); b.addEventListener('click', () => keep('ressenti', on ? null : i + 1, on ? 'Ressenti retiré' : `Ressenti : ${l}`));
+      });
+      const lf = h('label', 'feel-row', null, f); h('span', 'feel-label', 'Cœur moyen', lf);
+      const w = h('span', 'feel-fc', null, lf), fi = h('input', null, null, w); fi.type = 'number'; fi.name = 'fc'; fi.inputMode = 'numeric'; fi.min = 40; fi.max = 220; fi.value = raw.fc ?? ''; fi.placeholder = '–'; h('span', null, 'bpm', w);
+      fi.addEventListener('change', () => { if (!fi.checkValidity()) { fi.reportValidity(); return; } const v = fi.value === '' ? null : +fi.value; keep('fc', v, v === null ? 'Fréquence retirée' : `Cœur : ${fmt(v)} bpm`); });
     }
     const byExo = new Map();
     s.sets.forEach((x) => { if (!byExo.has(x.exercice)) byExo.set(x.exercice, []); byExo.get(x.exercice).push(x); });
+    const isPr = (x) => prs.some((r) => r.exercice === x.exercice && r.set === x);
+    const list = h('div', 'exos', null, box);
     byExo.forEach((sets, name) => {
-      const block = h('div', 'exo-block', null, box);
-      const hd = h('div', 'exo-head', null, block);
-      h('h4', null, name, hd);
-      h('span', 'pill', sets[0].groupe, hd);
-      const note = sets.find((x) => x.note);
-      if (note) h('p', 'quote small', note.note, block);
-      const cols = [
-        { label: 'Série', get: (x) => (x.n !== null ? x.n + 1 : '') },
-        { label: 'Type', get: 'type' },
-        { label: 'Charge', num: true, get: (x) => (x.charge !== null ? fmt(x.charge, x.charge % 1 ? 1 : 0) + ' kg' : '') },
-        { label: 'Reps', num: true, get: (x) => (x.reps !== null ? fmt(x.reps) : '') },
-        { label: 'Distance', num: true, get: (x) => (x.distance ? fmt(x.distance, 2) + ' km' : '') },
-        { label: 'Durée', num: true, get: (x) => (x.duree ? minToH(x.duree / 60) : '') },
-        { label: '1RM estimé', num: true, get: (x) => (x.e1rm !== null ? fmt(x.e1rm, 1) + ' kg' : '') },
-      ];
-      // Ne garder que les colonnes remplies pour cet exercice
-      GT.table(block, cols.filter((c, i) => i < 2 || sets.some((x) => c.get(x) !== '')), sets);
+      const block = h('section', 'exo-block', null, list), hd = h('div', 'exo-head', null, block), pr = prs.filter((r) => r.exercice === name).pop();
+      h('i', 'row-dot', null, hd).style.background = groupColor(sets[0].groupe);
+      h('h3', null, name, hd);
+      const best = Math.max(0, ...sets.map((x) => x.e1rm || 0)); if (best) h('span', 'muted', `1RM ${fmt(best, 1)} kg`, hd);
+      const note = sets.find((x) => x.note); if (note) h('p', 'quote', note.note, block);
+      const ol = h('ol', 'sets', null, block);
+      sets.forEach((x) => {
+        const main = x.charge !== null && x.charge > 0 ? `${kg(x.charge)} kg` : x.distance ? `${fmt(x.distance, 2)} km` : x.duree && !x.reps ? minToH(x.duree / 60) : '', second = x.reps !== null && x.reps ? (main ? `× ${fmt(x.reps)}` : plural(x.reps, 'rep', 'reps')) : x.distance && x.duree ? minToH(x.duree / 60) : '';
+        const warm = x.type === 'échauffement', rec = isPr(x), li = h('li', (warm ? 'warm' : '') + (rec ? ' pr' : ''), null, ol);
+        h('strong', null, main || second || '–', li); if (main && second) h('span', null, second, li);
+        const tag = rec ? 'record' : warm ? 'échauff.' : x.type !== 'normale' ? x.type : ''; if (tag) h('small', null, tag, li);
+      });
+      if (pr) h('p', 'exo-pr', `Record battu : 1RM estimé à ${fmt(pr.value, 1)} kg, ${GT.fmtSigned(pr.value - pr.prev)} kg`, block);
     });
-    if (!dlg.open) dlg.showModal();
+    dlg.style.setProperty('--slot', typeColor(s.categorie));
+    if (!dlg.open) { dlg.showModal(); document.documentElement.classList.add('locked'); dlg.scrollTop = 0; }
   }
 
   /* ---------- Vue : Accueil ---------- */
@@ -432,13 +471,13 @@
     if (l) {
       h('h1', null, `${fmt(l.poids, 1)} kg`, txt);
       const p = gs && gs.p, up = p && p.dir >= 0;
-      h('p', 'peak-goal', !gs ? 'Fixe un objectif dans Données pour voir ton sommet.' : gs.reached ? 'Objectif atteint. Respect.' : `Encore ${fmt(Math.abs(gs.rest), 1)} kg ${up ? 'jusqu’au sommet' : 'à perdre'}${p.fin ? `, d’ici le ${new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(new Date(p.fin)).replace(/^1 /, '1er ')}` : ''}.`, txt);
+      h('p', 'peak-goal', !gs ? 'Fixe un objectif avec le bouton + pour voir ton sommet.' : gs.reached ? 'Objectif atteint. Respect.' : `Encore ${fmt(Math.abs(gs.rest), 1)} kg ${up ? 'jusqu’au sommet' : 'à perdre'}${p.fin ? `, d’ici le ${new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(new Date(p.fin)).replace(/^1 /, '1er ')}` : ''}.`, txt);
       h('p', 'peak-date', `Pesée ${daysAgo(l.t, now) === 'hier' ? 'd’hier' : daysAgo(l.t, now) === "aujourd'hui" ? 'du jour' : daysAgo(l.t, now)}`, txt);
       const map = h('div', 'peak-map', null, hero);
       const ev = m.events.filter((e) => e.fin - e.debut >= 7 * DAY && e.debut > w[0].t && e.fin < now).pop();
       draw(GT.mountain, map, { weights: w, height: innerWidth >= 800 ? 400 : 330, note: ev ? { t: (ev.debut + ev.fin) / 2 + 3 * DAY, label: ev.titre } : null,
         goal: gs && !gs.reached ? { x: p.fin || now + 90 * DAY, y: p.cible, label: `${fmt(p.cible, p.cible % 1 ? 1 : 0)} kg` } : null, label: `Relief de ton poids, de ${fmt(w[0].poids, 1)} à ${fmt(l.poids, 1)} kg` });
-    } else { h('h1', null, 'Au pied de la montagne', txt); h('p', 'peak-goal', 'Importe une première pesée pour commencer à grimper.', txt); }
+    } else { hero.classList.add('welcome'); h('h1', null, 'Au pied de la montagne', txt); h('p', 'peak-goal', 'Ajoute ta première pesée avec le bouton + pour commencer à grimper.', txt); startMountain(hero); }
 
     // Panneaux : sommeil et niveau
     const post = h('section', 'signs', null, root);
@@ -463,12 +502,22 @@
   }
 
 
+  /** Décor d'un onglet : un titre, une phrase, et un paysage dessiné avec les données (voir scenes.js). */
+  function scene(root, { title, goal, sub, fn, opts, band }) {
+    const s = h('section', 'scene' + (band ? ' band' : fn === GT.sceneRange ? '' : ' center'), null, root);
+    if (title) { const x = h('div', 'peak-text', null, s); h('h1', null, title, x); if (goal) h('p', 'peak-goal', goal, x); if (sub) h('p', 'peak-date', sub, x); }
+    draw(band ? GT.sceneBand : fn, h('div', 'scene-map', null, s), opts || {});
+    return s;
+  }
+
   /** Haut de l'onglet Séances : la semaine en cours, puis ce qu'il faut retenir. */
   function trainingNow(root, m, now) {
     const S = m.sessions, wk = GT.weekStart(now), cur = S.filter((s) => s.start >= wk), goal = m.goalSessions || Math.max(3, cur.length);
+    const big = Math.max(1, ...S.filter((s) => s.start > now - 120 * DAY).map((s) => s.volume)), left = Math.max(0, goal - cur.length);
+    scene(root, { title: `${cur.length} sur ${goal}`, goal: cur.length >= goal ? 'La semaine est complète. Respect.' : cur.length ? `${plural(left, 'séance', 'séances')} pour finir la semaine.` : 'Première séance de la semaine à placer.', fn: GT.sceneBar,
+      opts: { height: innerWidth >= 800 ? 240 : 206, label: `${cur.length} disques sur ${goal}, un par séance de la semaine`, plates: Array.from({ length: Math.max(goal, cur.length) }, (_, i) => (cur[i] ? { color: typeColor(cur[i].categorie), size: cur[i].volume / big } : { ghost: true, size: 0.35 })) } });
     const top = h('div', 'home-cols', null, root), c = h('section', 'week', null, top);
-    h('h2', null, 'Cette semaine', c);
-    h('p', 'week-n', `${cur.length} sur ${goal} séances`, c);
+    h('h2', null, 'Ta semaine', c);
     const row = h('div', 'week-slots', null, c), day = (x) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'long' }).format(new Date(x)), name = (cat) => CAT_SHORT[cat] || cat.split(' / ')[0];
     const prN = (s) => m.prs.filter((p) => p.sid === s.id).length;
     // Idées pour les cases vides : tes types de séance habituels pas encore faits cette semaine, le plus ancien d'abord
@@ -488,43 +537,12 @@
     if (ins.watch.length || ins.good.length) { const k = h('section', null, null, top); h('h2', null, 'À retenir', k); insightGroups(k, ins); }
   }
 
-  /** Onglet « Plus » (téléphone) : les sections moins fréquentes et le thème. */
-  function viewPlus(root) {
-    const list = h('ul', 'more', null, root);
-    [['exercices', 'Exercices', 'Progression et records par exercice'], ['goat', 'Niveau GOAT', 'XP, niveaux et badges'], ['retro', 'Rétro', 'Ton année en chiffres'], ['donnees', 'Données', 'Importer, saisir et sauvegarder']].forEach(([k, a, d]) => {
-      const b = h('button', null, null, h('li', null, null, list)); b.type = 'button'; h('b', null, a, b); h('span', null, d, b); b.addEventListener('click', () => go(k));
-    });
-    if (!installed()) {
-      const b = h('button', null, null, h('li', null, null, list)); b.type = 'button'; h('b', null, 'Installer l’app', b); h('span', null, 'GOATrack sur ton téléphone, en plein écran et hors connexion', b); b.addEventListener('click', installApp);
-    }
-    const dark = getComputedStyle(document.documentElement).colorScheme.includes('dark');
-    const b = h('button', null, null, h('li', null, null, list)); b.type = 'button'; h('b', null, dark ? 'Passer en thème clair' : 'Passer en thème sombre', b); h('span', null, 'Suit ton téléphone tant que tu n’as pas choisi', b);
-    b.addEventListener('click', () => document.getElementById('theme-btn').click());
-  }
-
-  function levelBlock(parent, g, compact) {
-    const top = h('div', 'level-top', null, parent);
-    h('span', 'level-name', g.level.name, top);
-    h('span', 'level-xp', `${fmt(g.xp)} XP`, top);
-    h('p', 'level-tag', g.level.tag, parent);
-    if (g.next) {
-      meter(parent, g.progress, 'Progression vers le niveau suivant').classList.add('gold');
-      h('p', 'tiny muted', `${fmt(g.next.xp - g.xp)} XP avant ${g.next.name}`, parent);
-    } else h('p', 'tiny', 'Niveau maximum atteint. Respect.', parent);
-    if (compact) {
-      const done = g.badges.filter((b) => b.done).length;
-      const a = h('button', 'link', `${done}/${g.badges.length} badges débloqués →`, parent);
-      a.type = 'button';
-      a.addEventListener('click', () => go('goat'));
-    }
-  }
-
   /* ---------- Vue : Poids ---------- */
   function viewPoids(root) {
     const m = state.model, now = GT.nowNaive();
+    scene(root, { band: true });
     const filters = h('div', 'filters', null, root);
     segmented(filters, RANGES, state.poidsRange, (k) => { state.poidsRange = k; render(); }, 'Période');
-    const addW = h('button', 'ghost', '+ Ajouter une pesée', filters); addW.type = 'button'; addW.addEventListener('click', () => openEntry('poids'));
     const from = rangeStart(state.poidsRange, now);
     const w = m.weights.filter((x) => x.t >= from);
     if (!w.length) h('p', 'empty card', 'Aucune pesée sur cette période.', root);
@@ -739,7 +757,7 @@
       h('li', null, 'Tour de taille : au niveau du nombril, ventre relâché.', ul);
       h('li', null, 'Épaules : tour complet au point le plus large, bras le long du corps.', ul);
       h('li', null, 'Bras : contracté, au plus gros du biceps. Poitrine et cuisse : au plus large.', ul);
-      const b = h('button', 'primary', 'Saisir mes mesures', c); b.type = 'button'; b.addEventListener('click', () => openEntry('mesure'));
+      const b = h('button', 'primary', 'Saisir mes mesures', c); b.type = 'button'; b.addEventListener('click', () => openAdd('mesure'));
       return;
     }
     const inR = all.filter((x) => x.t >= from), ms = inR.length ? inR : all;
@@ -804,17 +822,10 @@
       state.exo = exos.filter((e) => e.best !== null).sort((a, b) => b.seances - a.seances)[0]?.name || exos[0].name;
     }
     const e = m.exos.get(state.exo);
-    const filters = h('div', 'filters', null, root);
-    const sel = h('select', 'select wide', null, filters);
-    sel.setAttribute('aria-label', 'Exercice');
-    const byGroup = {};
-    exos.forEach((x) => (byGroup[x.groupe] = byGroup[x.groupe] || []).push(x));
-    Object.keys(byGroup).sort().forEach((g) => {
-      const og = h('optgroup', null, null, sel);
-      og.label = g;
-      byGroup[g].sort((a, b) => b.seances - a.seances).forEach((x) => { const o = h('option', null, `${x.name} (${x.seances})`, og); o.value = x.name; if (x.name === state.exo) o.selected = true; });
-    });
-    sel.addEventListener('change', () => { state.exo = sel.value; render(); });
+    scene(root, { band: true });
+    const pick = h('button', 'pick', null, root); pick.type = 'button'; pick.setAttribute('aria-label', `Exercice : ${e.name}. Changer d’exercice`); pick.addEventListener('click', openExoPicker);
+    h('i', 'row-dot', null, pick).style.background = groupColor(e.groupe);
+    const pn = h('span', null, null, pick); h('strong', null, e.name, pn); h('span', null, `${e.groupe.split(' / ')[0]}, ${plural(e.seances, 'séance', 'séances')}`, pn); icon('down', pick);
 
     const hist = e.history, color = groupColor(e.groupe), prs = m.prs.filter((p) => p.exercice === e.name), kg = (v) => `${fmt(v, v % 1 ? 1 : 0)} kg`;
     const xDom = [hist[0].t, hist[hist.length - 1].t];
@@ -858,46 +869,52 @@
     }
     if (m.prs.length) { h('h2', 'section-title', 'Derniers records', root); rowList(root, [...m.prs].reverse().slice(0, 5).map(prRow)); }
 
-    h('h2', 'section-title', 'Tous tes exercices', root);
-    chips(root, [{ k: '', label: 'Tous' }, ...Object.keys(byGroup).sort((a, b) => a.localeCompare(b, 'fr')).map((g) => ({ k: g, label: g.split(' / ')[0], color: groupColor(g) }))], { value: state.recGroup, on: (k) => { const y = scrollY; state.recGroup = k === state.recGroup ? '' : k; state.exosShown = 8; render(); scrollTo(0, y); } }).classList.add('filter');
-    const list = exos.filter((x) => !state.recGroup || x.groupe === state.recGroup).sort((a, b) => b.seances - a.seances);
-    const box = rowList(root, list.slice(0, state.exosShown).map((x) => ({ color: groupColor(x.groupe), title: x.name, sub: `${plural(x.seances, 'séance', 'séances')}, ${daysAgo(x.last, GT.nowNaive())}`, value: x.best !== null ? `${fmt(x.best, 1)} kg` : '', note: x.best !== null ? '1RM estimé' : '', on: () => { state.exo = x.name; render(); scrollTo({ top: 0, behavior: 'smooth' }); } })));
-    if (list.length > state.exosShown) { const b = h('button', 'list-more', `Voir plus d’exercices (${list.length - state.exosShown})`, box); b.type = 'button'; b.addEventListener('click', () => { const y = scrollY; state.exosShown += 20; render(); scrollTo(0, y); }); }
+    const all = h('button', 'ghost wide', `Voir tes ${exos.length} exercices`, root); all.type = 'button'; all.addEventListener('click', openExoPicker);
+  }
+
+  /** Choix d'un exercice : recherche, groupes musculaires, puis les plus récents. */
+  function openExoPicker() {
+    const now = GT.nowNaive(), plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), exos = [...state.model.exos.values()].sort((a, b) => b.seances - a.seances), groups = [...new Set(exos.map((x) => x.groupe))].sort((a, b) => a.localeCompare(b, 'fr'));
+    openSheet('Choisir un exercice', (box) => {
+      const w = h('label', 'search', null, box); icon('search', w); const q = h('input', null, null, w); q.type = 'search'; q.placeholder = `Chercher parmi ${exos.length} exercices`; q.setAttribute('aria-label', 'Chercher un exercice'); q.autocomplete = 'off';
+      const bar = h('div', null, null, box), out = h('div', null, null, box);
+      const row = (x) => ({ color: groupColor(x.groupe), title: x.name, sub: `${plural(x.seances, 'séance', 'séances')}, ${daysAgo(x.last, now)}`, value: x.best !== null ? `${fmt(x.best, 1)} kg` : '', note: x.best !== null ? '1RM estimé' : '', on: () => { state.exo = x.name; closeSheet(); if (state.tab === 'exercices') { render(); scrollTo(0, 0); } else go('exercices'); } });
+      const list = () => {
+        const words = plain(q.value.trim()).split(/\s+/).filter(Boolean), found = exos.filter((x) => (!state.recGroup || x.groupe === state.recGroup) && words.every((v) => plain(`${x.name} ${x.groupe}`).includes(v)));
+        bar.replaceChildren(); out.replaceChildren();
+        chips(bar, [{ k: '', label: 'Tous' }, ...groups.map((g) => ({ k: g, label: g.split(' / ')[0], color: groupColor(g) }))], { value: state.recGroup, on: (k) => { state.recGroup = k === state.recGroup ? '' : k; list(); } }).classList.add('filter', 'scroll');
+        if (!found.length) { h('p', 'empty', 'Aucun exercice à ce nom. Essaie un mot plus court, ou un muscle.', out); return; }
+        if (!words.length && !state.recGroup) { h('h3', 'list-title', 'Faits récemment', out); rowList(out, [...exos].sort((a, b) => b.last - a.last).slice(0, 5).map(row)); h('h3', 'list-title', 'Les plus pratiqués', out); }
+        rowList(out, found.map(row));
+      };
+      q.addEventListener('input', list); list();
+    }, 'tall');
   }
 
   /* ---------- Vue : Niveau GOAT ---------- */
   function viewGoat(root) {
     const g = state.model.goat, SRC = { seances: 1, tonnes: 2, records: 4, pesees: 3 };
-    const lc = card(root, { title: 'Ton niveau', cls: 'level-card big', expand: false });
-    levelBlock(lc, g, false);
-    h('h4', 'xp-title', 'D’où viennent tes XP', lc);
+    scene(root, { title: g.level.name, goal: g.level.tag, sub: g.next ? `${fmt(g.xp)} XP, encore ${fmt(g.next.xp - g.xp)} avant ${g.next.name}` : `${fmt(g.xp)} XP, le sommet du classement`, fn: GT.sceneLevels,
+      opts: { levels: GT.LEVELS, index: g.index, progress: g.next ? g.progress : 0, height: innerWidth >= 800 ? 520 : 440, label: `Niveau ${g.index + 1} sur ${GT.LEVELS.length} : ${g.level.name}` } });
+    const lc = card(root, { title: 'D’où viennent tes XP', expand: false });
     draw(GT.segbar, h('div', null, null, lc), { data: GT.XP_RULES.map((r) => ({ label: `${r.label} (${r.per.replace(' (échauffement compris)', '')})`, value: g.parts[r.key], color: `var(--series-${SRC[r.key]})`, dark: SRC[r.key] === 4, display: `${fmt(g.parts[r.key])} XP` })) });
-
-    const ol = h('ol', 'ladder', null, fold(root, `Les ${GT.LEVELS.length} niveaux`));
-    GT.LEVELS.forEach((l, i) => {
-      const li = h('li', i < g.index ? 'done' : i === g.index ? 'current' : '', null, ol);
-      h('span', 'ladder-mark', i <= g.index ? '✓' : String(i + 1), li).setAttribute('aria-hidden', 'true');
-      const t = h('span', 'ladder-main', null, li);
-      h('strong', null, l.name, t); h('span', 'muted', l.tag, t);
-      h('span', 'ladder-xp', `${fmt(l.xp)} XP`, li);
-      if (i === g.index) h('span', 'pill gold', 'Tu es ici', li);
-    });
 
     const done = g.badges.filter((b) => b.done), todo = g.badges.filter((b) => !b.done).sort((a, b) => b.value / b.goal - a.value / a.goal);
     if (todo.length) {
       h('h2', 'section-title', 'Prochains badges', root);
       const l = h('div', 'track-list alone', null, root);
-      todo.forEach((b) => {
+      todo.slice(0, 4).concat(state.allBadges ? todo.slice(4) : []).forEach((b) => {
         const r = h('div', 'next-badge', null, l);
-        h('span', 'badge-icon', b.icon, r).setAttribute('aria-hidden', 'true');
+        GT.patch(r, b);
         const c = h('div', null, null, r), hd = h('div', 'next-head', null, c);
         h('strong', null, b.name, hd); h('span', null, b.progressText || `${fmt(Math.min(b.value, b.goal))} sur ${fmt(b.goal)}${b.fmt ? ' ' + b.fmt : ''}`, hd);
-        h('span', 'muted', b.desc, c); meter(c, b.value / b.goal, b.name).classList.add('gold');
+        h('span', 'muted', b.desc, c); meter(c, b.value / b.goal, b.name);
       });
+      if (todo.length > 4 && !state.allBadges) { const b = h('button', 'list-more', `Voir les ${todo.length} badges à gagner`, l); b.type = 'button'; b.addEventListener('click', () => { const y = scrollY; state.allBadges = true; render(); scrollTo(0, y); }); }
     }
     h('h2', 'section-title', `Badges débloqués (${done.length} sur ${g.badges.length})`, root);
     const grid = h('div', 'badges', null, root);
-    done.forEach((b) => { const el = h('div', 'badge done', null, grid); h('span', 'badge-icon', b.icon, el).setAttribute('aria-hidden', 'true'); h('strong', null, b.name, el); h('span', 'muted', b.desc, el); });
+    done.forEach((b) => { const el = h('div', 'badge done', null, grid); GT.patch(el, b); h('strong', null, b.name, el); h('span', 'muted', b.desc, el); });
   }
 
   /* ---------- Vue : Sommeil ---------- */
@@ -909,18 +926,23 @@
     const m = state.model, now = GT.nowNaive(), GOAL = GT.SLEEP_GOAL;
     const all = m.sleep;
     if (!all.length) {
+      scene(root, { band: true });
       const c = card(root, { title: 'Pas encore de nuit enregistrée', expand: false });
       h('p', null, 'Une fois par semaine, recopie tes 7 dernières nuits depuis l’écran Sommeil de Samsung Health : heure de coucher, heure de lever et score. Ça prend environ une minute.', c);
       const b = h('button', 'primary', 'Saisir ma semaine de sommeil', c); b.type = 'button';
-      b.addEventListener('click', () => openEntry('sommeil'));
+      b.addEventListener('click', () => openAdd('sommeil'));
       return;
     }
+    // Les 7 dernières nuits, un sommet par nuit ; la pointe touche la ligne quand l'objectif est tenu
+    const today = GT.dayStart(now), week = Array.from({ length: 7 }, (_, i) => today - (6 - i) * DAY), n7 = week.map((d) => all.find((x) => x.jour === d) || null), got = n7.filter(Boolean), wd = (d) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'short' }).format(new Date(d)).replace('.', '');
+    const vOf = (min) => Math.max(0.12, Math.min(1.08, (min - 240) / (600 - 240) * 1.2)), av7 = got.length ? avgOf(got.map((x) => x.duree)) : null, df = av7 === null ? 0 : Math.round(av7 - GOAL), miss = 7 - got.length;
+    scene(root, { title: av7 === null ? 'À compléter' : hmDur(av7), goal: av7 === null ? 'Aucune nuit sur les 7 derniers jours. Touche un jour pour la saisir.' : `par nuit cette semaine, ${Math.abs(df) < 5 ? 'pile dans ton objectif' : `${Math.abs(df) < 60 ? Math.abs(df) + ' min' : hmDur(Math.abs(df))} ${df < 0 ? 'sous' : 'au-dessus de'} ton objectif`}.`, sub: miss && av7 !== null ? `${plural(miss, 'nuit manquante', 'nuits manquantes')} : touche le jour pour la saisir` : '', fn: GT.sceneRange,
+      opts: { height: innerWidth >= 800 ? 330 : 262, top: 70, stars: true, moon: av7 === null ? 0.05 : Math.min(1, av7 / GOAL), line: { v: vOf(GOAL), label: '7 h 30' }, label: 'Tes 7 dernières nuits',
+        items: week.map((d, i) => ({ label: wd(d), v: n7[i] ? vOf(n7[i].duree) : null, value: n7[i] ? hmDur(n7[i].duree).replace(/ h /, 'h') : '', snow: !!n7[i] && n7[i].duree >= GOAL, aria: n7[i] ? `Nuit du ${GT.fmtDate(d - DAY, 'day')} au ${GT.fmtDate(d, 'day')}, ${hmDur(n7[i].duree)}. Modifier` : `Saisir la nuit du ${GT.fmtDate(d - DAY, 'day')} au ${GT.fmtDate(d, 'day')}`, on: () => openAdd('sommeil', { day: d }) })) } });
     const filters = h('div', 'filters', null, root);
     const SR = [['1m', '1 mois', 1], ['3m', '3 mois', 3], ['6m', '6 mois', 6], ['tout', 'Tout', null]];
     state.sleepRange = state.sleepRange || '1m';
     segmented(filters, SR, state.sleepRange, (k) => { state.sleepRange = k; render(); }, 'Période');
-    const addB = h('button', 'ghost', '+ Saisir des nuits', filters); addB.type = 'button';
-    addB.addEventListener('click', () => openEntry('sommeil'));
     const r = SR.find((x) => x[0] === state.sleepRange);
     const from = r[2] ? GT.addMonths(now, -r[2]) : -Infinity;
     const N = all.filter((x) => x.jour >= from);
@@ -980,17 +1002,17 @@
     if (!years.length) { h('p', 'empty card', 'Pas encore de séance.', root); return; }
     if (!state.retroYear || !years.includes(state.retroYear)) state.retroYear = years[years.length - 1];
     const y = state.retroYear;
-    const filters = h('div', 'filters', null, root);
-    segmented(filters, years.map((v) => [v, String(v)]), y, (k) => { state.retroYear = k; render(); }, 'Année');
     const st = yearStats(m, y);
     const prev = years.includes(y - 1) ? yearStats(m, y - 1) : null;
     const S = st.S;
-    if (!S.length) { h('p', 'empty card', 'Aucune séance cette année.', root); return; }
+    const byM = Array.from({ length: 12 }, (_, i) => S.filter((s) => new Date(s.start).getUTCMonth() === i).length), topM = byM.indexOf(Math.max(...byM)), mon = (i, st2) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', month: st2 }).format(new Date(Date.UTC(y, i, 1)));
+    scene(root, { title: String(y), goal: `${plural(S.length, 'séance', 'séances')}, ${fmt(st.volume / 1000)} tonnes soulevées et ${fmt(st.hours)} heures à la salle.`, sub: `Ton plus haut sommet : ${mon(topM, 'long')}, ${plural(byM[topM], 'séance', 'séances')}`, fn: GT.sceneRange,
+      opts: { height: innerWidth >= 800 ? 340 : 270, top: 78, sun: true, goatOn: topM, label: `Séances par mois en ${y}`, items: byM.map((n, i) => ({ label: innerWidth >= 700 ? mon(i, 'short').replace('.', '') : mon(i, 'narrow'), v: n ? 0.1 + 0.9 * (n / byM[topM]) : null, value: n ? String(n) : '', snow: n >= byM[topM] * 0.8 })) } });
+    if (years.length > 1) segmented(h('div', 'filters', null, root), years.map((v) => [v, String(v)]), y, (k) => { state.retroYear = k; render(); }, 'Année');
     const partial = y === yearOf(GT.nowNaive());
     const first = S[0].start;
 
     // 1. L'année : barres par mois, une couleur par type de séance
-    h('h1', 'retro-title', `Ton année ${y}`, root);
     const mName = (i) => GT.fmtDate(Date.UTC(y, i, 1), 'monthLong').split(' ')[0], last = partial ? new Date(GT.nowNaive()).getUTCMonth() : 11;
     const buckets = Array.from({ length: last + 1 }, (_, i) => ({ t: Date.UTC(y, i, 1), end: Date.UTC(y, i + 1, 1), label: `${mName(i)} ${y}`, short: GT.fmtDate(Date.UTC(y, i, 1), 'month').split(' ')[0].replace('.', '') }));
     const weeksY = Math.max(1, ((partial ? GT.nowNaive() : Date.UTC(y + 1, 0, 1)) - first) / (7 * DAY));
@@ -1057,6 +1079,7 @@
   /** Enregistre la base modifiée, recalcule tout et réaffiche. */
   async function commit() {
     state.meta = { ...(state.meta || {}), changedAt: Date.now() };
+    state.undo = state.snap || null; state.snap = copy(state.base);
     state.model = GT.build(state.base);
     const ok = await GT.save(state.base, state.meta);
     render();
@@ -1104,24 +1127,36 @@
     const m = state.model, meta = state.meta || {};
     if (!m) { viewWelcome(root); return; }
 
-    // 1. Tout ce qui s'ajoute : à la main, en texte ou en fichier
-    quickEntry(root);
+    scene(root, { band: true });
+    // 1. Tout ce qui s'ajoute, avec la fraîcheur de chaque donnée
+    const now = GT.nowNaive(), lastOf = (a) => (a.length ? a[a.length - 1] : null), ago = (x) => (x === null ? 'rien pour l’instant' : daysAgo(x, now)), B = state.base;
+    const lw = lastOf(m.weights), ls = lastOf(m.sleep), lt = lastOf(m.sessions), lm = lastOf(m.mesures), le = lastOf(m.events.filter((e) => e.debut <= now)), lp = m.phase;
+    const D = { poids: lw && [`${fmt(lw.poids, 1)} kg`, ago(lw.t)], sommeil: ls && [hmDur(ls.duree), ago(ls.jour)], seance: lt && [lt.titre || 'Séance', ago(lt.start)], mesure: lm && [lm.taille ? `${fmt(lm.taille, 1)} cm de taille` : 'Mensurations', ago(lm.t)], event: le && [le.titre, ago(le.debut)], phase: lp && lp.cible !== null && [`${fmt(lp.cible, 1)} kg`, lp.phase] };
+    h('h2', 'section-title', 'Ajouter', root);
+    const grid = h('div', 'add-grid', null, root);
+    KINDS.forEach(([k, l, ic]) => {
+      const b = h('button', null, null, grid), d = D[k]; b.type = 'button'; b.addEventListener('click', () => openAdd(k));
+      icon(ic, b); const s = h('span', null, null, b); h('strong', null, l, s); h('span', null, d ? d[0] : 'Rien encore', s); if (d) h('small', null, d[1], s);
+    });
+    h('h2', 'section-title', 'Importer', root);
+    const ic = h('section', 'card', null, root); exportsZone(ic);
 
     // 2. Sauvegarde
     const bs = backupState();
-    const sc = card(root, { title: 'Sauvegarde Excel', expand: false });
+    h('h2', 'section-title', 'Sauvegarder', root);
+    const sc = h('section', 'card', null, root); sc.id = 'sauvegarde';
     const st = h('p', 'backup-status ' + (bs.pending ? (bs.age === null || bs.age >= 7 ? 'warn' : 'todo') : 'ok'), null, sc);
     st.textContent = bs.at
-      ? `${bs.pending ? '⚠️ Des modifications restent à sauvegarder.' : '✓ Tout est sauvegardé.'} Dernière copie le ${new Date(bs.at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`
-      : '⚠️ Aucune sauvegarde pour l’instant.';
+      ? `${bs.pending ? 'Des modifications restent à sauvegarder.' : 'Tout est sauvegardé.'} Dernière copie le ${new Date(bs.at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`
+      : 'Aucune sauvegarde pour l’instant.';
     const row = h('div', 'btn-row', null, sc);
     const canShare = !!(navigator.canShare && window.File && navigator.canShare({ files: [new File([''], 'x.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }));
     const msg = h('p', 'import-msg', null, sc);
     msg.setAttribute('role', 'status');
     const run = async (share) => {
       msg.className = 'import-msg'; msg.textContent = 'Préparation du fichier…';
-      try { await makeBackup(share); msg.textContent = '✓ Sauvegarde prête : GOATrack_base.xlsx'; msg.classList.add('ok'); setTimeout(render, 900); }
-      catch (err) { if (err && err.name === 'AbortError') { msg.textContent = 'Partage annulé.'; return; } msg.textContent = '✗ ' + (err.message || 'Échec de la sauvegarde.'); msg.classList.add('err'); }
+      try { await makeBackup(share); render(); toast('Sauvegarde prête', { note: 'GOATrack_base.xlsx' }); }
+      catch (err) { if (err && err.name === 'AbortError') { msg.textContent = 'Partage annulé.'; return; } msg.textContent = err.message || 'La sauvegarde a échoué. Réessaie.'; msg.classList.add('err'); }
     };
     if (canShare) { const b1 = h('button', 'primary', 'Envoyer vers Drive…', row); b1.type = 'button'; b1.addEventListener('click', () => run(true)); }
     const b2 = h('button', canShare ? 'ghost' : 'primary', 'Télécharger le fichier', row); b2.type = 'button'; b2.addEventListener('click', () => run(false));
@@ -1131,19 +1166,8 @@
     importZone(rd, true);
     h('p', 'muted small', `La sauvegarde s’appelle toujours GOATrack_base.xlsx.${canShare ? ' « Envoyer vers Drive » ouvre le menu de partage.' : ''} Ne garde que la plus récente.`, rd);
 
-    // 3. Exercices à classer
-    const todo = Object.keys(state.base.groups).filter((e) => state.base.groups[e] === 'À classer').sort();
-    if (todo.length) {
-      const tc = card(root, { title: `Exercices à classer (${todo.length})`, sub: 'Choisis le groupe musculaire des nouveaux exercices.', expand: false });
-      todo.forEach((e) => {
-        const r = h('div', 'classify', null, tc);
-        h('span', null, e, r);
-        const sel = h('select', 'select', null, r);
-        sel.setAttribute('aria-label', `Groupe musculaire de ${e}`);
-        [['À classer', 'Choisir…'], ...GT.GROUPS.map((g) => [g, g])].forEach(([v, l]) => { const o = h('option', null, l, sel); o.value = v; });
-        sel.addEventListener('change', () => { if (sel.value !== 'À classer') { state.base.groups[e] = sel.value; commit(); } });
-      });
-    }
+    const todo = toClassify();
+    if (todo.length) rowList(root, [{ color: 'var(--sign-bar)', title: plural(todo.length, 'exercice à classer', 'exercices à classer'), sub: 'Choisis leur groupe musculaire', value: 'Classer', on: openClassify }]);
 
     // Le reste, replié
     const info = fold(root, 'Installation et confidentialité');
@@ -1164,27 +1188,40 @@
     rowF('Stockage protégé', meta.persisted ? 'oui : le navigateur ne l’effacera pas tout seul' : 'non garanti : installe l’app sur l’écran d’accueil et sauvegarde régulièrement');
     const clear = h('button', 'danger', 'Effacer les données de cet appareil', c);
     clear.type = 'button';
-    clear.addEventListener('click', async () => {
-      if (confirm('Effacer toutes les données de cet appareil ? Seule ta sauvegarde Excel permettra de les retrouver.')) {
-        await GT.clear(); state.model = null; state.base = null; state.meta = null; go('accueil');
-      }
-    });
+    clear.addEventListener('click', () => askFirst('Effacer toutes les données ?', 'Tout ce que GOATrack garde sur cet appareil sera supprimé. Seule ta sauvegarde Excel permettra de le retrouver.', 'Tout effacer', async () => {
+      await GT.clear(); state.model = null; state.base = null; state.meta = null; state.snap = state.undo = null; go('accueil');
+    }));
     const pc = h('div', 'info-block', null, info); h('h4', null, 'Confidentialité', pc);
     h('p', null, 'Tes données restent sur cet appareil, dans la base du navigateur. Rien n’est envoyé sur internet : l’app en ligne ne fournit que le code. La sauvegarde Excel va uniquement là où tu l’envoies.', pc);
+  }
+
+  const toClassify = () => Object.keys(state.base.groups).filter((e) => state.base.groups[e] === 'À classer').sort();
+  function openClassify() {
+    openSheet('Classer les exercices', (box) => {
+      const todo = toClassify();
+      h('p', 'sheet-text', todo.length ? 'Le groupe musculaire sert aux couleurs et aux séries par muscle.' : 'Tous tes exercices ont un groupe.', box);
+      todo.forEach((e) => {
+        const r = h('div', 'classify', null, box); h('strong', null, e, r);
+        chips(r, GT.GROUPS.filter((g) => g !== 'À classer').map((g) => ({ k: g, label: g.split(' / ')[0], color: groupColor(g) })), { on: async (g) => { state.base.groups[e] = g; await commit(); if (toClassify().length) openClassify(); else closeSheet(); toast(`${e} : ${g}`, { undo: true }); } }).classList.add('filter');
+      });
+    });
   }
 
   /** Enregistre si besoin, puis affiche le compte rendu de l'import. */
   async function finish(lines, changed) {
     if (changed) await commit();
-    const box = document.querySelector('.import-result') ;
+    // La page vient d'être redessinée : le compte rendu va dans le volet s'il est ouvert, sinon dans la page
+    const box = (sheet().open ? sheet() : $main()).querySelector('.import-result');
+    if (!box) return;
     box.replaceChildren();
     lines.forEach((l) => {
       const d = h('div', 'import-line ' + (l.ok ? (l.warn ? 'warn' : 'ok') : 'err'), null, box);
-      h('strong', null, (l.ok ? '✓ ' : '✗ ') + l.text, d);
+      h('strong', null, l.text, d);
       if (l.items && l.items.length) { const u = h('ul', null, null, d); l.items.slice(0, 12).forEach((x) => h('li', null, x, u)); if (l.items.length > 12) h('li', 'muted', `… et ${l.items.length - 12} autres`, u); }
     });
     if (!changed && lines.every((l) => l.ok)) h('p', 'muted small', 'Rien de nouveau : tout était déjà là.', box);
-    if (changed) h('p', 'muted small', 'Pense à faire une sauvegarde Excel (juste en dessous).', box);
+    if (toClassify().length) { const b = h('button', 'primary', 'Classer les nouveaux exercices', box); b.type = 'button'; b.addEventListener('click', openClassify); }
+    if (changed) toast('Import terminé', { undo: true });
     box.scrollIntoView({ block: 'nearest' });
   }
 
@@ -1192,13 +1229,13 @@
   function hevyText(parent) {
     const f = h('form', 'paste', null, parent);
     const lab = h('label', null, 'Colle le texte de tes séances Hevy', f); lab.htmlFor = 'hevy-text';
-    h('p', 'muted small', 'Dans Hevy, ouvre la séance, puis Partager → Copier le texte. Tu peux en coller plusieurs à la suite.', f);
+    h('p', 'muted small', 'Dans Hevy, ouvre la séance, puis « Partager » et « Copier le texte ». Tu peux en coller plusieurs à la suite.', f);
     const ta = h('textarea', null, null, f);
     ta.id = 'hevy-text'; ta.rows = 4; ta.spellcheck = false; ta.placeholder = 'Dos / Biceps\nLe mardi 15 déc. 2026 à 17:38\n…';
     const prev = h('div', 'paste-prev', null, f); prev.setAttribute('aria-live', 'polite');
     const row = h('div', 'btn-row', null, f);
     if (navigator.clipboard && navigator.clipboard.readText) {
-      const b = h('button', 'ghost', 'Coller', row); b.type = 'button';
+      const b = h('button', 'primary paste-btn', 'Coller le texte', row); b.type = 'button';
       b.addEventListener('click', async () => {
         try { const s = await navigator.clipboard.readText(); ta.value = ta.value.trim() ? ta.value.trimEnd() + '\n\n' + s : s; read(); }
         catch (e) { ta.focus(); prev.replaceChildren(); h('p', 'muted small', 'Le navigateur bloque ce bouton : appuie longuement dans le cadre, puis « Coller ».', prev); }
@@ -1208,7 +1245,7 @@
     let fresh = [];
     const read = () => {
       const had = new Map(fresh.map((x) => [x.s.start, [x.dur.value, x.fc.value]]));
-      prev.replaceChildren(); fresh = []; add.hidden = true;
+      prev.replaceChildren(); fresh = []; add.hidden = true; const pb = row.querySelector('.paste-btn'); if (pb) { pb.className = `${ta.value.trim() ? 'ghost' : 'primary'} paste-btn`; pb.textContent = ta.value.trim() ? 'Coller à la suite' : 'Coller le texte'; }
       if (!ta.value.trim()) return;
       const { sessions, unread } = GT.parseHevyText(ta.value), seen = new Set();
       if (!sessions.length) h('p', 'bad small', 'Aucune séance reconnue. Copie le texte en entier, avec le titre et la date.', prev);
@@ -1217,7 +1254,7 @@
         const known = GT.knownSession(state.base, s.start), c = h('div', 'paste-item', null, prev);
         h('strong', null, s.titre, c);
         h('span', 'muted small', `${GT.fmtDate(s.start)} à ${GT.fmtDate(s.start, 'time')}, ${plural(new Set(s.sets.map((x) => x.exercice)).size, 'exercice', 'exercices')}, ${plural(s.sets.length, 'série', 'séries')}`, c);
-        if (known) { h('span', 'small good', '✓ Déjà dans l’app', c); return; }
+        if (known) { h('span', 'small good', 'Déjà dans l’app', c); return; }
         const g = h('div', 'paste-fields', null, c);
         const field = (l, min, max, v) => { const w = h('label', 'qfield', null, g); h('span', null, l, w); const i = h('input', null, null, w); i.type = 'number'; i.inputMode = 'numeric'; i.min = min; i.max = max; i.value = v || ''; return i; };
         const old = had.get(s.start) || [];
@@ -1232,9 +1269,10 @@
       if (!fresh.length) return;
       const list = fresh.map(({ s, dur, fc }) => ({ ...s, end: dur.value ? s.start + dur.value * 60000 : null, fc: fc.value ? +fc.value : null }));
       const res = GT.mergeHevySessions(state.base, list);
-      const lines = [{ ok: true, text: `Hevy : ${plural(res.added.length, 'nouvelle séance', 'nouvelles séances')}`, items: res.added.map((s) => `${GT.fmtDate(s.start)} · ${s.titre} (${plural(s.sets.length, 'série', 'séries')})`) }];
-      if (res.newExos.length) lines.push({ ok: true, warn: true, text: `${plural(res.newExos.length, 'nouvel exercice', 'nouveaux exercices')} à classer (plus bas)`, items: res.newExos });
-      await finish(lines, res.added.length > 0);
+      if (!res.added.length) { prev.replaceChildren(); h('p', 'muted small', 'Rien de nouveau : tout était déjà là.', prev); return; }
+      await saved(res.added.length > 1 ? `${res.added.length} séances ajoutées` : `${res.added[0].titre} ajoutée`);
+      // Le moment de la séance : ses chiffres et ses records, tout de suite
+      if (res.newExos.length) openClassify(); else if (res.added.length === 1) openSession(res.added[0].id);
     });
   }
 
@@ -1242,7 +1280,7 @@
   let installEvt = null;
   const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
-  window.addEventListener('appinstalled', () => { installEvt = null; if (state.tab === 'plus' || state.tab === 'donnees') render(); });
+  window.addEventListener('appinstalled', () => { installEvt = null; closeSheet(); if (state.tab === 'donnees') render(); });
   async function installApp() {
     if (installEvt) { const e = installEvt; installEvt = null; e.prompt(); await e.userChoice; return; }
     // Le navigateur ne propose pas l'installation directe : on montre le chemin
@@ -1258,22 +1296,23 @@
   }
 
   /** Import des exports Hevy (.csv), balance (.xls) et Samsung Health (.csv) : fusionne sans doublon. */
-  function exportsZone(parent) {
+  const FILE_FOR = { seance: ['le fichier de Hevy', 'Tout ton historique, en .csv'], poids: ['le fichier de la balance', 'okok-…-weight.xls, sans doublon'], sommeil: ['les fichiers Samsung Health', 'Nuits, phases et scores'] };
+  function exportsZone(parent, kind) {
     const zone = h('label', 'dropzone slim', null, parent);
     const input = h('input', null, null, zone);
     input.type = 'file';
     input.multiple = true;
     input.accept = '.csv,text/csv,.xls,application/vnd.ms-excel,text/comma-separated-values';
-    h('span', 'drop-icon', '📥', zone).setAttribute('aria-hidden', 'true');
+    icon('file', zone);
     const zt = h('span', null, null, zone);
-    h('strong', null, 'Importer des fichiers', zt);
-    h('span', 'muted', 'Hevy, balance ou Samsung Health', zt);
+    h('strong', null, kind ? `Importer ${FILE_FOR[kind][0]}` : 'Choisir des fichiers', zt);
+    h('span', 'muted', kind ? FILE_FOR[kind][1] : 'Hevy, balance ou Samsung Health, plusieurs à la fois', zt);
     const help = h('details', 'help', null, parent);
-    h('summary', null, 'Où trouver ces fichiers ?', help);
+    h('summary', null, kind && kind !== 'sommeil' ? 'Où trouver ce fichier ?' : 'Où trouver ces fichiers ?', help);
     const ul = h('ul', 'rules', null, help);
-    h('li', null, 'Hevy : Profil → Réglages (⚙️) → Exporter et importer des données → Exporter les entraînements (.csv).', ul);
-    h('li', null, 'Balance : le fichier okok-…-weight.xls exporté par l’app de la balance. Une image ne peut pas être lue : recopie la pesée dans l’onglet Poids.', ul);
-    h('li', null, 'Samsung Health (l’export est long) : Réglages → Télécharger les données personnelles, puis choisis ensemble les fichiers …shealth.sleep…, …sleep_stage… et …vitality_score… du dossier Download/Samsung Health.', ul);
+    if (!kind || kind === 'seance') h('li', null, 'Hevy : Profil → Réglages → Exporter et importer des données → Exporter les entraînements (.csv).', ul);
+    if (!kind || kind === 'poids') h('li', null, 'Balance : le fichier okok-…-weight.xls exporté par l’app de la balance. Une image ne peut pas être lue : recopie la pesée à la main.', ul);
+    if (!kind || kind === 'sommeil') h('li', null, 'Samsung Health (l’export est long) : Réglages → Télécharger les données personnelles, puis choisis ensemble les fichiers …shealth.sleep…, …sleep_stage… et …vitality_score… du dossier Download/Samsung Health.', ul);
     h('li', null, 'Tu peux choisir plusieurs fichiers à la fois : ce qui est déjà là n’est pas ajouté en double.', ul);
     const out = h('div', 'import-result', null, parent);
     out.setAttribute('role', 'status');
@@ -1291,15 +1330,15 @@
             const res = GT.mergeHevyCsv(state.base, r.data);
             changed = changed || res.added.length > 0 || res.completed > 0;
             if (res.completed) lines.push({ ok: true, text: `Durée ajoutée à ${plural(res.completed, 'séance', 'séances')}` });
-            lines.push({ ok: true, text: `Hevy : ${plural(res.added.length, 'nouvelle séance', 'nouvelles séances')}`, items: res.added.map((s) => `${GT.fmtDate(s.start)} · ${s.titre} (${plural(s.sets.length, 'série', 'séries')})`) });
-            if (res.newExos.length) lines.push({ ok: true, warn: true, text: `${plural(res.newExos.length, 'nouvel exercice', 'nouveaux exercices')} à classer (plus bas)`, items: res.newExos });
+            lines.push({ ok: true, text: `Hevy : ${plural(res.added.length, 'nouvelle séance', 'nouvelles séances')}`, items: res.added.map((s) => `${GT.fmtDate(s.start)}, ${s.titre} (${plural(s.sets.length, 'série', 'séries')})`) });
+            if (res.newExos.length) lines.push({ ok: true, warn: true, text: `${plural(res.newExos.length, 'nouvel exercice', 'nouveaux exercices')} à classer`, items: res.newExos });
           } else if (r.kind === 'xls') {
             const rows = Object.values(r.data.sheets)[0] || [];
             const res = GT.mergeBalance(state.base, rows);
             changed = changed || res.added.length + res.completed > 0;
-            lines.push({ ok: true, text: `Balance : ${plural(res.added.length, 'nouvelle pesée', 'nouvelles pesées')}${res.completed ? `, ${plural(res.completed, 'saisie complétée', 'saisies complétées')}` : ''}`, items: res.added.map((w) => `${GT.fmtDate(w.t)} ${GT.fmtDate(w.t, 'time')} · ${fmt(w.poids, 1)} kg`) });
+            lines.push({ ok: true, text: `Balance : ${plural(res.added.length, 'nouvelle pesée', 'nouvelles pesées')}${res.completed ? `, ${plural(res.completed, 'saisie complétée', 'saisies complétées')}` : ''}`, items: res.added.map((w) => `${GT.fmtDate(w.t)} ${GT.fmtDate(w.t, 'time')}, ${fmt(w.poids, 1)} kg`) });
           } else {
-            lines.push({ ok: false, text: `${f.name} : c’est un fichier GOATrack. Pour remplacer toutes les données, utilise « Restaurer une sauvegarde » plus bas.` });
+            lines.push({ ok: false, text: `${f.name} : c’est un fichier GOATrack. Pour remplacer toutes les données, utilise « Restaurer une sauvegarde » dans l’onglet Données.` });
           }
         } catch (err) {
           lines.push({ ok: false, text: `${f.name} : ${err.message || 'fichier illisible'}` });
@@ -1344,21 +1383,6 @@
   };
   const MES_F = [['taille', 'Tour de taille (cm)', 'taille'], ['epaules', 'Épaules (cm)', 'épaules'], ['poitrine', 'Poitrine (cm)', 'poitrine'], ['brasD', 'Bras droit (cm)', 'bras droit'], ['brasG', 'Bras gauche (cm)', 'bras gauche'], ['cuisse', 'Cuisse (cm)', 'cuisse']];
 
-  function quickEntry(root) {
-    const qc = card(root, { title: 'Ajouter', expand: false });
-    qc.parentElement.id = 'saisie';
-    state.entryTab = state.entryTab || 'poids'; state.entryFull = state.entryFull || {};
-    const T = state.entryTab, B = state.base, now = GT.nowNaive(), today = GT.dayStart(now);
-    segmented(qc, [['poids', 'Poids'], ['sommeil', 'Sommeil'], ['seance', 'Séance'], ['mesure', 'Mensurations'], ['event', 'Événement'], ['phase', 'Objectif']], T, (k) => { state.entryTab = k; state.editW = null; const y = scrollY; render(); scrollTo(0, y); }, 'Que veux-tu ajouter ?');
-    qc.lastChild.classList.add('entry-tabs');
-    if (T === 'seance') hevyText(qc);
-    else {
-      const form = h('form', 'qform', null, qc); form.dataset.kind = T;
-      entryForm[T](form, { B, now, today });
-    }
-    exportsZone(qc);
-  }
-
   /* Outils des formulaires */
   function formKit(form) {
     const field = (parent, label, name, type = 'number', attrs = {}) => {
@@ -1383,7 +1407,7 @@
       form.appendChild(err);
       const row = h('div', 'btn-row', null, form), b = h('button', 'primary', label, row); b.type = 'submit';
       if (onCancel) { const c = h('button', 'ghost', 'Annuler', row); c.type = 'button'; c.addEventListener('click', onCancel); }
-      if (onDelete) { const d = h('button', 'ghost', 'Supprimer', row); d.type = 'button'; d.addEventListener('click', () => { if (confirm(`Supprimer cette saisie ?${warn ? ' ' + warn : ''}`)) onDelete(); }); }
+      if (onDelete) { const d = h('button', 'ghost', 'Supprimer', row); d.type = 'button'; d.addEventListener('click', () => onDelete(warn)); }
     };
     const recent = (title, rows) => {
       if (!rows.length) return;
@@ -1392,20 +1416,52 @@
       rows.forEach(({ text, edit, del }) => {
         const r = h('div', 'qrow', null, l); h('span', null, text, r);
         const b = h('button', 'ghost small', edit ? 'Modifier' : 'Supprimer', r); b.type = 'button';
-        b.addEventListener('click', edit || (() => { if (confirm('Supprimer cette ligne ?')) { del(); commit(); } }));
+        b.addEventListener('click', edit || (async () => { del(); await commit(); redoAdd(); toast('Ligne supprimée', { undo: true }); }));
       });
     };
     const fail = (m) => { err.textContent = m; };
     return { field, full, group, actions, recent, fail, val: (k) => { const e = form.elements[k]; return e ? e.value : ''; } };
   }
-  const saved = (text) => finish([{ ok: true, text }], true);
-  const toEntry = () => { render(); const el = document.getElementById('saisie'); if (el) el.scrollIntoView({ block: 'start' }); };
+  /** Après un enregistrement : le volet se ferme (sauf saisie en série), un message confirme et permet d'annuler. */
+  async function saved(text, { stay, note } = {}) {
+    await commit();
+    if (stay) redoAdd(); else closeSheet();
+    if (navigator.vibrate) navigator.vibrate(12);
+    toast(text, { undo: true, note });
+  }
+
+  /** Règle graduée à faire glisser, 0,1 kg par cran, calée sur la dernière pesée. Renvoie de quoi la recaler quand on tape. */
+  function ruler(parent, input, ref) {
+    const PX = 12, lo = Math.max(30, Math.round(ref) - 20), hi = Math.min(300, Math.round(ref) + 20), box = h('div', 'ruler', null, parent), sc = h('div', 'ruler-scroll', null, box), tr = h('div', 'ruler-track', null, sc);
+    box.setAttribute('aria-hidden', 'true'); sc.tabIndex = -1; tr.style.width = `${(hi - lo) * 10 * PX}px`;
+    for (let k = lo; k <= hi; k++) h('span', null, String(k), tr).style.left = `${(k - lo) * 10 * PX}px`;
+    let user = false, idle = 0;
+    const at = () => (Math.max(lo, Math.min(hi, numOf(input.value) || ref)) - lo) * 10 * PX, set = () => { user = false; sc.scrollLeft = at(); };
+    ['pointerdown', 'wheel', 'touchstart'].forEach((e) => sc.addEventListener(e, () => { user = true; }, { passive: true }));
+    // À la souris, on tire la règle comme avec le doigt
+    let drag = null;
+    sc.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') return; drag = { x: e.clientX, s: sc.scrollLeft }; sc.setPointerCapture(e.pointerId); });
+    sc.addEventListener('pointermove', (e) => { if (drag) sc.scrollLeft = drag.s - (e.clientX - drag.x); });
+    ['pointerup', 'pointercancel'].forEach((e) => sc.addEventListener(e, () => { drag = null; }));
+    sc.addEventListener('scroll', () => {
+      if (!user) return;
+      input.value = fmt(lo + sc.scrollLeft / PX / 10, 1);
+      const ev = new Event('input', { bubbles: true }); ev.fromRuler = true; input.dispatchEvent(ev);
+      clearTimeout(idle); idle = setTimeout(() => { if (!drag) set(); }, 160);
+    }, { passive: true });
+    requestAnimationFrame(set);
+    return set;
+  }
 
   const entryForm = {
     poids(form, { B, now, today }) {
       const K = formKit(form), ed = state.editW ? B.weights.find((w) => w.t === state.editW) : null, fromScale = ed && ed.source !== 'saisie';
       const top = K.group(form), all = W_FIELDS.flatMap(([, f]) => f);
-      K.field(top, 'Poids (kg)', 'poids', 'number', { required: true, min: 30, max: 300, value: ed ? ed.poids : '' }).classList.add('main-input');
+      const lastW = B.weights[B.weights.length - 1], ref = ed ? ed.poids : lastW ? lastW.poids : 70;
+      const big = K.field(top, 'Poids en kg', 'poids', 'text', { required: true, inputMode: 'decimal', autocomplete: 'off', enterKeyHint: 'done', value: fmt(ref, 1) }); big.classList.add('main-input'); big.closest('.qfield').classList.add('wide', 'weigh');
+      big.addEventListener('focus', () => big.select());
+      const setRuler = ruler(big.closest('.qfield'), big, r1(ref));
+      h('p', 'ruler-note', ed ? 'Glisse la règle, ou touche le chiffre pour l’écrire.' : lastW ? `Dernière pesée : ${fmt(lastW.poids, 1)} kg, ${daysAgo(lastW.t, now)}. Glisse la règle, ou touche le chiffre.` : 'Glisse la règle, ou touche le chiffre pour l’écrire.', big.closest('.qfield'));
       // Pesée de la balance : date et heure la relient à l'export, on n'y touche pas
       K.field(top, 'Date', 'date', 'date', { required: true, min: isoDay(GT.WEIGHT_START), max: isoDay(today), value: isoDay(ed ? ed.t : now), disabled: !!fromScale });
       K.field(top, 'Heure', 'heure', 'time', { required: true, value: isoTime(ed ? ed.t : now), disabled: !!fromScale });
@@ -1419,11 +1475,15 @@
       const DEP = { poids: ['graisseKg', 'maigre', 'msqKg', 'muscleKg', 'eauKg', 'imc'], graissePct: ['graisseKg', 'maigre'], graisseKg: ['maigre'], msqPct: ['msqKg'], musclePct: ['muscleKg'], eauPct: ['eauKg'], taille: ['imc'] };
       form.addEventListener('input', (e) => { const n = e.target.name; e.target.dataset.typed = '1'; (DEP[n] || []).forEach((k) => { const i = form.elements[k]; if (!i.dataset.typed) i.value = ''; }); refresh(); });
       refresh();
+      const label = () => { const v = numOf(K.val('poids')), b = form.querySelector('button.primary'); if (b) b.textContent = v ? `Enregistrer ${fmt(v, 1)} kg` : 'Enregistrer'; };
+      form.addEventListener('input', (e) => { if (e.target === big && !e.fromRuler) setRuler(); label(); });
       const done = () => { state.editW = null; };
-      K.actions(ed ? 'Enregistrer la pesée' : 'Ajouter la pesée', ed && (async () => { B.weights = B.weights.filter((w) => w !== ed); done(); await saved('Pesée supprimée'); }), ed && (() => { done(); toEntry(); }), fromScale ? 'Elle reviendra si tu réimportes l’export de la balance.' : '');
+      K.actions(ed ? 'Enregistrer la pesée' : 'Ajouter la pesée', ed && (async (note) => { B.weights = B.weights.filter((w) => w !== ed); done(); await saved('Pesée supprimée', { note }); }), ed && (() => { done(); redoAdd(); }), fromScale ? 'Elle reviendra si tu réimportes l’export de la balance.' : '');
+      label();
       form.onsubmit = async (e) => {
         e.preventDefault();
         const w = read(), a = auto(w), t = fromScale ? ed.t : dateMs(K.val('date')) + hmMin(K.val('heure')) * 60000;
+        if (!(w.poids >= 30 && w.poids <= 300)) { K.fail('Le poids doit être un nombre entre 30 et 300 kg.'); big.focus(); return; }
         Object.keys(a).forEach((k) => { if (w[k] === null) w[k] = a[k]; });
         if (t > now + 60000) { K.fail('Cette pesée est dans le futur : vérifie la date et l’heure.'); return; }
         const same = B.weights.find((x) => x !== ed && Math.floor(x.t / 60000) === Math.floor(t / 60000));
@@ -1433,7 +1493,7 @@
         B.weights.sort((x, y) => x.t - y.t); done();
         await saved(`Pesée du ${GT.fmtDate(t, 'day')} enregistrée : ${fmt(w.poids, 1)} kg`);
       };
-      if (!ed) K.recent('Dernières pesées', [...state.model.weights].reverse().slice(0, 8).map((w) => ({ text: `${GT.fmtDate(w.t, 'day')} à ${GT.fmtDate(w.t, 'time')}, ${fmt(w.poids, 1)} kg${w.graissePct !== null ? `, ${fmt(w.graissePct, 1)} % de graisse` : ''}`, edit: () => { state.editW = w.t; state.entryFull.poids = true; toEntry(); } })));
+      if (!ed) K.recent('Dernières pesées', [...state.model.weights].reverse().slice(0, 8).map((w) => ({ text: `${GT.fmtDate(w.t, 'day')} à ${GT.fmtDate(w.t, 'time')}, ${fmt(w.poids, 1)} kg${w.graissePct !== null ? `, ${fmt(w.graissePct, 1)} % de graisse` : ''}`, edit: () => { state.entryFull.poids = true; openAdd('poids', { edit: w.t }); } })));
     },
 
     sommeil(form, { B, now, today }) {
@@ -1443,17 +1503,17 @@
       const day = state.nightDay, ex = nightOf(day);
       // Bande de 7 réveils : la couleur dit la durée, un cercle vide dit « à remplir »
       const nav = h('div', 'week-nav', null, form);
-      const arrow = (txt, label, d, dis) => { const b = h('button', 'ghost small', txt, nav); b.type = 'button'; b.setAttribute('aria-label', label); b.disabled = dis; b.addEventListener('click', () => { state.sleepOffset = off + d; state.nightDay = null; const y = scrollY; render(); scrollTo(0, y); }); };
-      arrow('‹', 'Semaine précédente', 1, false);
+      const arrow = (txt, label, d, dis) => { const b = h('button', 'icon-btn', null, nav); icon(txt, b); b.type = 'button'; b.setAttribute('aria-label', label); b.disabled = dis; b.addEventListener('click', () => { state.sleepOffset = off + d; state.nightDay = null; redoAdd(); }); };
+      arrow('left', 'Semaine précédente', 1, false);
       h('span', null, `Réveils du ${GT.fmtDate(days[0], 'day')} au ${GT.fmtDate(last, 'day')}`, nav);
-      arrow('›', 'Semaine suivante', -1, off === 0);
+      arrow('right', 'Semaine suivante', -1, off === 0);
       const strip = h('div', 'week-strip', null, form);
       days.forEach((x) => {
         const n = nightOf(x), m = n && state.model.sleep.find((q) => q.jour === x), b = h('button', null, null, strip); b.type = 'button';
         b.setAttribute('aria-pressed', String(x === day)); b.setAttribute('aria-label', `Réveil du ${GT.fmtDate(x)}, ${m ? hmDur(m.duree) : 'à remplir'}`);
         h('span', null, new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'short' }).format(new Date(x)).replace('.', ''), b); h('strong', null, String(new Date(x).getUTCDate()), b);
         const dot = h('i', 'row-dot', null, b); if (m) dot.style.background = sleepColor(m.duree); else dot.classList.add('todo-dot');
-        b.addEventListener('click', () => { state.nightDay = x; const y = scrollY; render(); scrollTo(0, y); });
+        b.addEventListener('click', () => { state.nightDay = x; redoAdd(); });
       });
       const t2 = (min) => (min === null || min === undefined ? '' : `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`);
       const nv = (k) => (ex && ex[k] !== null && ex[k] !== undefined ? ex[k] : '');
@@ -1480,7 +1540,7 @@
         show();
       });
       show();
-      K.actions(ex ? 'Enregistrer la nuit' : 'Ajouter la nuit', ex && (async () => { B.sleep = B.sleep.filter((x) => x !== ex); await saved('Nuit supprimée'); }), null, ex && ex.source === 'montre' ? 'Elle reviendra si tu réimportes Samsung Health.' : '');
+      K.actions(ex ? 'Enregistrer la nuit' : 'Ajouter la nuit', ex && (async (note) => { B.sleep = B.sleep.filter((x) => x !== ex); await saved('Nuit supprimée', { stay: true, note }); }), null, ex && ex.source === 'montre' ? 'Elle reviendra si tu réimportes Samsung Health.' : '');
       form.onsubmit = async (e) => {
         e.preventDefault();
         const q = hours(), ph = Object.fromEntries(PH.map(([k]) => [k, K.val(k) ? hmMin(K.val(k)) : null])), sum = PH.reduce((a, [k]) => a + (ph[k] || 0), 0);
@@ -1493,7 +1553,7 @@
         else B.sleep.push({ ...v, debut: q.debut, fin: q.fin, duree: null, source: 'saisie' });
         B.sleep.sort((a, b) => a.fin - b.fin);
         const next = [...days].reverse().find((x) => !nightOf(x)); if (!ex && next) state.nightDay = next; // enchaîne sur la prochaine nuit vide
-        await saved(`Nuit du ${GT.fmtDate(day - DAY, 'day')} au ${GT.fmtDate(day, 'day')} enregistrée : ${hmDur(q.dur)}`);
+        await saved(`Nuit du ${GT.fmtDate(day - DAY, 'day')} au ${GT.fmtDate(day, 'day')} enregistrée : ${hmDur(q.dur)}`, { stay: !ex && next !== undefined });
       };
     },
 
@@ -1556,31 +1616,33 @@
     const input = h('input', null, null, zone);
     input.type = 'file';
     input.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    h('span', 'drop-icon', '📂', zone).setAttribute('aria-hidden', 'true');
-    h('strong', null, 'Choisir le fichier Excel', zone);
-    h('span', 'muted', 'GOATrack_base.xlsx', zone);
+    zone.classList.add('slim'); icon('file', zone); const zt = h('span', null, null, zone);
+    h('strong', null, confirmReplace ? 'Choisir la sauvegarde' : 'Charger ma sauvegarde', zt);
+    h('span', 'muted', 'GOATrack_base.xlsx', zt);
     const msg = h('p', 'import-msg', null, parent);
     msg.setAttribute('role', 'status');
-    const handle = async (file) => {
+    const handle = (file) => {
       if (!file) return;
-      if (confirmReplace && state.base && !confirm('Remplacer toutes les données de cet appareil par celles de ce fichier ?')) { input.value = ''; return; }
+      if (confirmReplace && state.base) askFirst('Remplacer toutes les données ?', `Les données de cet appareil seront remplacées par celles de ${file.name}.`, 'Remplacer', () => load(file)); else load(file);
+    };
+    const load = async (file) => {
       msg.className = 'import-msg';
       msg.textContent = 'Lecture du fichier…';
       try {
         const wb = await GT.readXlsx(await file.arrayBuffer());
         const base = GT.extract(wb);
-        state.base = base;
+        state.base = base; state.snap = copy(base); state.undo = null;
         state.model = GT.build(base);
         const now = Date.now();
         state.meta = { ...(state.meta || {}), file: file.name, at: now, changedAt: now, backupAt: now };
         const saved = await GT.save(base, state.meta);
         state.meta.persisted = await GT.persist();
         await GT.save(base, state.meta);
-        msg.textContent = `✓ ${plural(base.weights.length, 'pesée', 'pesées')} et ${plural(base.sessions.length, 'séance', 'séances')} chargées.` + (saved ? '' : ' (Attention : impossible de les garder sur cet appareil.)');
+        msg.textContent = `${plural(base.weights.length, 'pesée', 'pesées')} et ${plural(base.sessions.length, 'séance', 'séances')} chargées.` + (saved ? '' : ' (Attention : impossible de les garder sur cet appareil.)');
         msg.classList.add('ok');
         setTimeout(() => go('accueil'), 600);
       } catch (err) {
-        msg.textContent = '✗ ' + (err && err.message ? err.message : 'Fichier illisible.');
+        msg.textContent = err && err.message ? err.message : 'Fichier illisible.';
         msg.classList.add('err');
       }
     };
@@ -1590,88 +1652,95 @@
     zone.addEventListener('drop', (e) => { e.preventDefault(); handle(e.dataTransfer.files[0]); });
   }
 
+  /** La montagne d'avant la première donnée : la chèvre au pied, le drapeau GOAT au sommet. */
+  function startMountain(parent) {
+    const map = h('div', 'peak-map', null, parent), D0 = GT.nowNaive();
+    draw(GT.mountain, map, { weights: [0.2, 0, 0.35, 0.15, 0.5, 0.4].map((y, i) => ({ t: D0 + (i - 5) * 14 * DAY, poids: y })), height: innerWidth >= 800 ? 380 : 320, goal: { x: D0 + 110 * DAY, y: 3, label: 'GOAT' }, label: 'Une montagne à gravir' });
+  }
+
   function viewWelcome(root) {
-    const w = h('section', 'welcome', null, root);
-    h('p', 'eyebrow', 'Bienvenue sur GOATrack', w);
-    h('h1', null, 'Deviens le GOAT. Chiffres à l’appui.', w);
-    h('p', 'lead', 'Pour commencer, charge ton fichier GOATrack_base.xlsx (ta sauvegarde). Ensuite, tu ajouteras tes nouveaux exports Hevy et balance directement ici.', w);
-    importZone(w, false);
-    if (!installed()) { const b = h('button', 'ghost', 'Installer l’app sur ce téléphone', w); b.type = 'button'; b.addEventListener('click', installApp); }
-    h('p', 'tiny muted', 'Rien n’est envoyé sur internet : tout reste sur cet appareil.', w);
+    const s = h('section', 'peak welcome', null, root), w = h('div', 'peak-text', null, s);
+    h('h1', null, 'Au pied de la montagne', w);
+    h('p', 'peak-goal', 'Poids, séances, sommeil : chaque effort te fait monter d’un cran, jusqu’au niveau GOAT.', w);
+    startMountain(s);
+    const c = h('section', 'card start', null, root);
+    h('h2', null, 'Commence ici', c); h('p', 'muted', 'Charge ton fichier Excel. Tu ajouteras ensuite pesées, nuits et séances directement dans l’app.', c);
+    importZone(c, false);
+    if (!installed()) { const b = h('button', 'ghost', 'Installer l’app sur ce téléphone', c); b.type = 'button'; b.addEventListener('click', installApp); }
+    h('p', 'muted small', 'Rien n’est envoyé sur internet : tout reste sur cet appareil.', c);
   }
 
   /* ---------- Navigation ---------- */
-  const VIEWS = { accueil: viewAccueil, poids: viewPoids, seances: viewSeances, exercices: viewExercices, sommeil: viewSommeil, retro: viewRetro, goat: viewGoat, donnees: viewDonnees, plus: viewPlus };
+  const VIEWS = { accueil: viewAccueil, poids: viewPoids, seances: viewSeances, exercices: viewExercices, sommeil: viewSommeil, retro: viewRetro, goat: viewGoat, donnees: viewDonnees };
 
   function go(tab) {
-    state.tab = tab;
-    if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
-    render();
-    window.scrollTo(0, 0);
+    const from = state.tab, show = () => { state.tab = tab; render(); window.scrollTo(0, 0); };
+    // Depuis l'accueil on empile, entre onglets on remplace : le bouton retour du téléphone ramène à l'accueil
+    if (location.hash !== '#' + tab) history[from === 'accueil' ? 'pushState' : 'replaceState'](null, '', '#' + tab);
+    // Fondu d'un ciel à l'autre
+    if (from !== tab && document.startViewTransition && !document.querySelector('dialog[open]') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      state.tab = tab; const v = document.startViewTransition(show); [v.ready, v.finished].forEach((q) => q.catch(() => {})); // interrompue par l'onglet suivant : rien à faire
+    } else show();
+  }
+
+  function openMenu() {
+    openSheet('Menu', (box) => {
+      const list = h('div', 'menu', null, box), g = state.model.goat;
+      const item = (ic, a, d, f, on) => { const b = h('button', on ? 'on' : '', null, list); b.type = 'button'; icon(ic, b); const s = h('span', null, null, b); h('strong', null, a, s); h('span', null, d, s); b.addEventListener('click', f); };
+      const to = (k) => () => { closeSheet(); go(k); };
+      item('trend', 'Exercices', 'Progression et records', to('exercices'), state.tab === 'exercices');
+      item('trophy', 'Niveau GOAT', `${g.level.name}, ${fmt(g.xp)} XP`, to('goat'), state.tab === 'goat');
+      item('peaks', 'Rétro', 'Ton année en chiffres', to('retro'), state.tab === 'retro');
+      item('data', 'Données', backupState().pending ? 'Sauvegarde à faire' : 'Importer et sauvegarder', to('donnees'), state.tab === 'donnees');
+      item(isDark() ? 'sun' : 'moon', isDark() ? 'Thème clair' : 'Thème sombre', 'Changer l’apparence', () => { closeSheet(); toggleTheme(); });
+      if (!installed()) item('install', 'Installer l’app', 'Plein écran et hors connexion', () => { closeSheet(); installApp(); });
+    });
   }
 
   function render() {
-    const nav = document.getElementById('tabs');
-    nav.replaceChildren();
-    const main = $main();
-    main.replaceChildren();
-    const chip = document.getElementById('level-chip');
-    if (!state.model) {
-      chip.hidden = true;
-      if (state.tab !== 'donnees') { viewWelcome(main); return; }
-    } else {
-      chip.hidden = false;
-      chip.textContent = `${state.model.goat.level.name} · ${fmt(state.model.goat.xp)} XP`;
-      TABS.forEach(([k, l]) => {
-        const b = h('button', k === state.tab ? 'tab on' : 'tab', l, nav);
-        b.type = 'button';
-        if (k === state.tab) b.setAttribute('aria-current', 'page');
-        b.addEventListener('click', () => go(k));
+    const nav = document.getElementById('tabs'), main = $main(), bot = document.getElementById('bottom'), has = !!state.model;
+    nav.replaceChildren(); main.replaceChildren(); bot.replaceChildren(); bot.hidden = !has;
+    document.body.dataset.tab = has ? state.tab : 'vide';
+    ['menu-btn', 'add-btn'].forEach((id) => (document.getElementById(id).hidden = !has));
+    if (has) {
+      TABS.forEach(([k, l]) => { const b = h('button', k === state.tab ? 'tab on' : 'tab', l, nav); b.type = 'button'; if (k === state.tab) b.setAttribute('aria-current', 'page'); b.addEventListener('click', () => go(k)); });
+      // Barre du bas (téléphone) : quatre onglets et le « + » au milieu
+      BOTTOM.forEach((it) => {
+        const b = h('button', it ? '' : 'add', null, bot); b.type = 'button';
+        if (!it) { b.setAttribute('aria-label', 'Ajouter'); icon('plus', b); b.addEventListener('click', () => openAdd()); return; }
+        const [k, l, ic] = it, on = k === state.tab || (k === 'seances' && state.tab === 'exercices');
+        if (on) { b.className = 'on'; b.setAttribute('aria-current', 'page'); }
+        icon(ic, b); h('span', null, l, b); b.addEventListener('click', () => go(k));
       });
     }
-    // Barre du bas (téléphone)
-    const bot = document.getElementById('bottom');
-    bot.replaceChildren(); bot.hidden = !state.model;
-    if (state.model) BOTTOM.forEach(([k, l, d]) => {
-      const on = k === state.tab || (k === 'plus' && !BOTTOM.some((x) => x[0] === state.tab));
-      const b = h('button', on ? 'on' : '', null, bot); b.type = 'button';
-      if (on) b.setAttribute('aria-current', 'page');
-      const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
-      const q = document.createElementNS('http://www.w3.org/2000/svg', 'path'); q.setAttribute('d', d); s.appendChild(q); b.appendChild(s);
-      h('span', null, l, b); b.addEventListener('click', () => go(k));
-    });
-    document.body.dataset.tab = state.model ? state.tab : 'accueil-vide';
-    document.getElementById('page-title').textContent = state.tab === 'plus' ? 'Plus' : (TABS.find((x) => x[0] === state.tab) || ['', ''])[1];
+    // Titre de page ; Séances et Exercices se partagent la même place
+    const title = document.getElementById('page-title'), pair = ['seances', 'exercices'].includes(state.tab); title.replaceChildren();
+    if (has && pair) [['seances', 'Séances'], ['exercices', 'Exercices']].forEach(([k, l]) => { const b = h('button', null, l, title); b.type = 'button'; if (k === state.tab) b.setAttribute('aria-current', 'page'); b.addEventListener('click', () => go(k)); });
+    else if (has && state.tab !== 'accueil') title.textContent = (TABS.find((x) => x[0] === state.tab) || ['', ''])[1];
     const cur = nav.querySelector('.tab.on');
-    if (cur && nav.scrollWidth > nav.clientWidth) cur.scrollIntoView({ block: 'nearest', inline: 'center' });
-    const title = TABS.find((t) => t[0] === state.tab);
-    document.title = `${title ? title[1] + ' · ' : ''}GOATrack`;
+    if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - nav.clientWidth / 2 + cur.offsetWidth / 2;
+    document.title = has ? `${(TABS.find((x) => x[0] === state.tab) || ['', 'Accueil'])[1]}, GOATrack` : 'GOATrack';
     queue = [];
-    (VIEWS[state.tab] || viewAccueil)(main);
+    (has ? VIEWS[state.tab] || viewAccueil : viewWelcome)(main);
     const q = queue; queue = [];
     q.forEach((f) => f());
+    // La barre du téléphone prend la couleur du ciel
+    const tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.content = getComputedStyle(document.body).getPropertyValue('--sky').trim();
   }
 
   /* ---------- Thème ---------- */
+  const isDark = () => (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
+  function labelTheme() { const b = document.getElementById('theme-btn'); b.replaceChildren(); icon(isDark() ? 'sun' : 'moon', b); b.setAttribute('aria-label', isDark() ? 'Passer en thème clair' : 'Passer en thème sombre'); }
+  function toggleTheme() {
+    const next = isDark() ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next; localStorage.setItem('goatrack:theme', next);
+    labelTheme(); render();
+  }
   function initTheme() {
-    const btn = document.getElementById('theme-btn');
-    const saved = localStorage.getItem('goatrack:theme');
-    if (saved) document.documentElement.dataset.theme = saved;
-    const label = () => {
-      const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-      btn.textContent = dark ? '☀️' : '🌙';
-      btn.setAttribute('aria-label', dark ? 'Passer en thème clair' : 'Passer en thème sombre');
-      return dark;
-    };
-    label();
-    btn.addEventListener('click', () => {
-      const next = label() ? 'light' : 'dark';
-      document.documentElement.dataset.theme = next;
-      localStorage.setItem('goatrack:theme', next);
-      label();
-      render();
-    });
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { label(); render(); });
+    const v = localStorage.getItem('goatrack:theme'); if (v) document.documentElement.dataset.theme = v;
+    labelTheme();
+    document.getElementById('theme-btn').addEventListener('click', toggleTheme);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { labelTheme(); render(); });
   }
 
   async function init() {
@@ -1681,13 +1750,18 @@
       try {
         const b = saved.base;
         b.phases = b.phases || []; b.mesures = b.mesures || []; b.events = b.events || []; b.groups = b.groups || {}; b.sleep = b.sleep || [];
-        state.base = b; state.model = GT.build(b); state.meta = saved.meta || {};
+        state.base = b; state.snap = copy(b); state.model = GT.build(b); state.meta = saved.meta || {};
         if (!state.meta.persisted) { state.meta.persisted = await GT.persist(); if (state.meta.persisted) GT.save(state.base, state.meta); }
       } catch (e) { state.model = null; state.base = null; }
     }
     const hash = location.hash.slice(1);
     if (VIEWS[hash]) state.tab = hash;
-    ['session-dialog', 'expand-dialog'].forEach((id) => document.getElementById(id).addEventListener('click', (e) => { if (e.target.id === id || e.target.closest('.dialog-close')) e.target.closest('dialog').close(); }));
+    document.querySelectorAll('.dialog-close').forEach((b) => icon('close', b));
+    icon('menu', document.getElementById('menu-btn')); icon('plus', document.getElementById('add-btn')); h('span', null, 'Ajouter', document.getElementById('add-btn'));
+    document.getElementById('menu-btn').addEventListener('click', openMenu); document.getElementById('add-btn').addEventListener('click', () => openAdd());
+    GT.sceneGoat(GT.svgEl('svg', { viewBox: '0 0 96 92', 'aria-hidden': 'true' }, document.querySelector('.brand-mark')), 48, 88, 1, 'm-goat');
+    document.querySelectorAll('dialog').forEach((d) => d.addEventListener('close', () => { const x = d.querySelector('.toast'); if (x) document.body.appendChild(x); if (!document.querySelector('dialog[open]')) document.documentElement.classList.remove('locked'); }));
+    ['session-dialog', 'expand-dialog', 'sheet'].forEach((id) => document.getElementById(id).addEventListener('click', (e) => { if (e.target.id === id || e.target.closest('.dialog-close')) e.target.closest('dialog').close(); }));
     let rt, lastW = window.innerWidth;
     window.addEventListener('resize', () => {
       clearTimeout(rt);
@@ -1696,6 +1770,9 @@
     window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (VIEWS[k] && k !== state.tab) go(k); });
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
     render();
+    // Raccourcis de l'icône (appui long) : ouvrir directement la bonne saisie
+    const add = new URLSearchParams(location.search).get('ajouter');
+    if (add) { history.replaceState(null, '', location.pathname + location.hash); if (state.model && KINDS.some(([k]) => k === add)) openAdd(add); }
   }
 
   document.addEventListener('DOMContentLoaded', init);

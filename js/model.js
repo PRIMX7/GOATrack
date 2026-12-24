@@ -303,29 +303,30 @@
     const bestE1 = Math.max(0, ...[...m.exos.values()].map((e) => e.best || 0));
     const early = m.sessions.filter((s) => new Date(s.start).getUTCHours() < 9).length;
 
-    const B = (icon, name, desc, value, goal, fmt) => ({ icon, name, desc, value, goal, done: value >= goal, fmt });
+    // patch : famille | chiffre | unité, dessiné en écusson
+    const B = (patch, name, desc, value, goal, fmt) => ({ patch, name, desc, value, goal, done: value >= goal, fmt });
     const badges = [
-      B('🏁', 'Premier pas', 'Faire sa première séance', m.sessions.length, 1),
-      B('💯', 'Centurion', '100 séances', m.sessions.length, 100),
-      B('🏛️', 'Pilier de la salle', '250 séances', m.sessions.length, 250),
-      B('👑', 'Immortel', '500 séances', m.sessions.length, 500),
-      B('🧱', 'Mille séries', '1 000 séries', series, 1000),
-      B('⚙️', 'Usine', '5 000 séries', series, 5000),
-      B('🏋️', '100 tonnes', '100 t soulevées', volume / 1000, 100, 't'),
-      B('🚛', 'Semi-remorque', '1 000 t soulevées', volume / 1000, 1000, 't'),
-      B('🐋', 'Baleine bleue', '2 000 t soulevées (≈ 13 baleines bleues)', volume / 1000, 2000, 't'),
-      B('🌋', 'Force tellurique', '5 000 t soulevées', volume / 1000, 5000, 't'),
-      B('🔥', 'Régulier', '4 semaines d’affilée avec au moins une séance', st.best, 4, 'sem.'),
-      B('⛓️', 'Inarrêtable', '12 semaines d’affilée', st.best, 12, 'sem.'),
-      B('🗓️', 'Une saison entière', '26 semaines d’affilée', st.best, 26, 'sem.'),
-      B('📈', 'Briseur de records', '50 records battus', m.prs.length, 50),
-      B('🚀', 'Machine à records', '200 records battus', m.prs.length, 200),
-      B('🦍', 'Club des 100', 'Un 1RM estimé ≥ 100 kg', bestE1, 100, 'kg'),
-      B('🌅', 'Lève-tôt', '10 séances commencées avant 9 h', early, 10),
-      B('⏱️', '100 heures', '100 h d’entraînement', minutes / 60, 100, 'h'),
-      B('⚖️', 'Moins 5', 'Perdre 5 kg par rapport au poids max', maxW !== null ? maxW - w[w.length - 1].poids : 0, 5, 'kg'),
-      B('✅', 'Semaines parfaites', '10 semaines avec au moins 4 séances', perfectWeeks, 10),
-      B('🎯', 'Objectif de phase', obj !== null ? `${ph.dir > 0 ? 'Atteindre' : 'Passer sous'} ${String(obj).replace('.', ',')} kg (${ph.phase.toLowerCase()})` : 'Atteindre l’objectif de poids de la phase', goalReached ? 1 : 0, 1),
+      B('s|1re|séance', 'Premier pas', 'Faire sa première séance', m.sessions.length, 1),
+      B('s|100|séances', 'Centurion', '100 séances', m.sessions.length, 100),
+      B('s|250|séances', 'Pilier de la salle', '250 séances', m.sessions.length, 250),
+      B('s|500|séances', 'Immortel', '500 séances', m.sessions.length, 500),
+      B('n|1 000|séries', 'Mille séries', '1 000 séries', series, 1000),
+      B('n|5 000|séries', 'Usine', '5 000 séries', series, 5000),
+      B('t|100|tonnes', '100 tonnes', '100 t soulevées', volume / 1000, 100, 't'),
+      B('t|1 000|tonnes', 'Semi-remorque', '1 000 t soulevées', volume / 1000, 1000, 't'),
+      B('t|2 000|tonnes', 'Baleine bleue', '2 000 t soulevées (≈ 13 baleines bleues)', volume / 1000, 2000, 't'),
+      B('t|5 000|tonnes', 'Force tellurique', '5 000 t soulevées', volume / 1000, 5000, 't'),
+      B('r|4|semaines', 'Régulier', '4 semaines d’affilée avec au moins une séance', st.best, 4, 'sem.'),
+      B('r|12|semaines', 'Inarrêtable', '12 semaines d’affilée', st.best, 12, 'sem.'),
+      B('r|26|semaines', 'Une saison entière', '26 semaines d’affilée', st.best, 26, 'sem.'),
+      B('p|50|records', 'Briseur de records', '50 records battus', m.prs.length, 50),
+      B('p|200|records', 'Machine à records', '200 records battus', m.prs.length, 200),
+      B('p|100|kg', 'Club des 100', 'Un 1RM estimé ≥ 100 kg', bestE1, 100, 'kg'),
+      B('h|9 h|le matin', 'Lève-tôt', '10 séances commencées avant 9 h', early, 10),
+      B('h|100|heures', '100 heures', '100 h d’entraînement', minutes / 60, 100, 'h'),
+      B('o|−5|kg', 'Moins 5', 'Perdre 5 kg par rapport au poids max', maxW !== null ? maxW - w[w.length - 1].poids : 0, 5, 'kg'),
+      B('r|10|parfaites', 'Semaines parfaites', '10 semaines avec au moins 4 séances', perfectWeeks, 10),
+      B('o|Cible|de phase', 'Objectif de phase', obj !== null ? `${ph.dir > 0 ? 'Atteindre' : 'Passer sous'} ${String(obj).replace('.', ',')} kg (${ph.phase.toLowerCase()})` : 'Atteindre l’objectif de poids de la phase', goalReached ? 1 : 0, 1),
     ];
     const goalBadge = badges[badges.length - 1];
     if (!goalBadge.done && obj !== null && w.length) goalBadge.progressText = `encore ${ph.dir > 0 ? '+' : ''}${String(Math.abs(w[w.length - 1].poids - obj).toFixed(1)).replace('.', ',')} kg`;
