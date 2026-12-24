@@ -448,6 +448,7 @@
         const v = o.values.get(day);
         const lv = level(v ? v.v : 0);
         const r = svgEl('rect', { x: m.l + w * (cw + gapPx), y: m.t + d * (cell + gapPx), width: cw, height: cell, rx: 3, class: 'cal-cell l' + lv + (o.marked && o.marked(day) ? ' ev' : ''), tabindex: v ? 0 : -1 }, svg);
+        if (v && v.color) r.style.fill = v.color;
         if (v) {
           const on = () => tip.show(m.l + w * (cw + gapPx) + cw / 2 - wrap.scrollLeft, m.t + d * (cell + gapPx), GT.fmtDate(day, 'long'), v.rows);
           r.addEventListener('pointerenter', on);
@@ -459,9 +460,11 @@
       }
     }
     const leg = h('div', 'cal-legend', null, container);
-    h('span', null, 'Moins', leg);
-    for (let i = 0; i <= 4; i++) h('span', 'cal-swatch l' + i, null, leg);
-    h('span', null, 'Plus de volume', leg);
+    if (!o.byType) {
+      h('span', null, 'Moins', leg);
+      for (let i = 0; i <= 4; i++) h('span', 'cal-swatch l' + i, null, leg);
+      h('span', null, 'Plus de volume', leg);
+    }
     if (o.marked) { h('span', 'cal-swatch ev-key', null, leg); h('span', null, o.markedLabel || 'Événement', leg); }
     wrap.scrollLeft = wrap.scrollWidth;
   };
@@ -503,11 +506,11 @@
       if (!n) return;
       const len = 8 + ((r1 - r0 - 8) * n) / max;
       const [x1, y1] = pt(hr + 0.5, r0 + 10), [x2, y2] = pt(hr + 0.5, r0 + 10 + len);
-      const line = svgEl('line', { x1, y1, x2, y2, class: 'clock-bar', stroke: o.color }, svg);
+      const line = svgEl('line', { x1, y1, x2, y2, class: 'clock-bar', style: `stroke:${o.colorOf ? o.colorOf(hr) : o.color}` }, svg);
       const hit = svgEl('line', { x1, y1, x2, y2, class: 'clock-hit', tabindex: 0 }, svg);
       const lab = `${String(hr).padStart(2, '0')} h – ${String(hr + 1).padStart(2, '0')} h`;
       hit.setAttribute('aria-label', `${lab} : ${n} séances`);
-      const on = () => { line.classList.add('on'); tip.show(x2, y2, lab, [{ color: o.color, value: `${n} séance${n > 1 ? 's' : ''}` }]); };
+      const on = () => { line.classList.add('on'); tip.show(x2, y2, lab, [{ color: o.colorOf ? o.colorOf(hr) : o.color, value: `${n} séance${n > 1 ? 's' : ''}` }]); };
       const off = () => { line.classList.remove('on'); tip.hide(); };
       hit.addEventListener('pointerenter', on); hit.addEventListener('focus', on);
       hit.addEventListener('pointerleave', off); hit.addEventListener('blur', off);
@@ -542,7 +545,7 @@
     const tip = tooltip(container);
     pts.forEach(([x, y], i) => {
       const a = o.axes[i];
-      svgEl('circle', { cx: x, cy: y, r: a.top ? 5 : 3.5, fill: o.color, class: 'dot' }, svg);
+      svgEl('circle', { cx: x, cy: y, r: 7, class: 'dot', style: `fill:${a.color || o.color}` }, svg);
       const hit = svgEl('circle', { cx: x, cy: y, r: 14, fill: 'transparent', tabindex: 0 }, svg);
       hit.setAttribute('aria-label', `${a.label} : ${a.display || GT.fmt(a.value)}`);
       const on = () => tip.show(x, y, a.label, [{ color: o.color, value: a.display || GT.fmt(a.value) }]);
@@ -599,19 +602,22 @@
     container.replaceChildren();
     container.classList.add('chart', 'track');
     const pts = o.points, last = pts[pts.length - 1], first = pts[0], dec = o.dec ?? 1, u = o.unit ? (o.unit === '%' ? '\u00a0%' : ' ' + o.unit) : '';
-    const val = (v) => GT.fmt(v, dec) + u, du = o.unit === '%' ? ' pt' : u;
+    const val = o.fmt || ((v) => GT.fmt(v, dec) + u), du = o.unit === '%' ? ' pt' : u;
+    const diff = o.fmtDelta || ((d) => GT.fmtSigned(d, dec) + du), day = o.day || ((x) => `le ${GT.fmtDate(x, 'day')}`);
+    const allZones = o.color ? [{ x0: -Infinity, x1: Infinity, color: o.color }] : o.zones || [];
     const head = h('div', 'track-head', null, container), hv = h('strong', null, null, head), hd = h('span', 'track-date', null, head), hc = h('span', 'track-more', null, head);
     const bands = o.bands || [];
     const read = (p, live) => {
+      if (!live && o.rest) { hv.textContent = o.rest.value; hd.textContent = o.rest.date; hc.textContent = o.rest.more || ''; return; }
       hv.textContent = val(p.y);
-      hd.textContent = GT.fmtDate(p.x, live ? 'long' : 'short');
+      hd.textContent = live && o.longDate ? o.longDate(p.x) : GT.fmtDate(p.x, live ? 'long' : 'short');
       const ev = bands.filter((b) => p.x >= b.x0 && p.x < b.x1 + DAY).map((b) => b.name);
-      hc.textContent = [p !== first ? `${GT.fmtSigned(p.y - first.y, dec)}${du} depuis le ${GT.fmtDate(first.x, 'day')}` : 'Première mesure de la période', ...(live ? ev : [])].join(', ');
+      hc.textContent = [p !== first ? `${diff(p.y - first.y)} depuis ${day(first.x)}` : 'Première mesure de la période', ...(live ? ev : [])].join(', ');
     };
     read(last, false);
     if (pts.length < 2) { h('p', 'track-empty', 'La courbe apparaîtra dès ta prochaine mesure.', container); return; }
 
-    const H = o.height || 320, W = Math.max(260, container.clientWidth || 600), m = { l: 34, r: 10, t: o.goal ? 44 : 30, b: 58 };
+    const H = o.height || 320, W = Math.max(260, container.clientWidth || 600), m = { l: o.tick ? 42 : 34, r: 10, t: o.goal ? 44 : 30, b: allZones.some((z) => z.label) ? 58 : 30 };
     let [x0, x1] = o.xDomain || [first.x, last.x];
     if (x1 - x0 < DAY * 6) { x0 -= DAY * 3; x1 += DAY * 3; }
     const pw = W - m.l - m.r, ph = H - m.t - m.b, X = (v) => m.l + ((v - x0) / (x1 - x0)) * pw;
@@ -627,7 +633,7 @@
     const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${o.label || ''} : ${val(last.y)} le ${GT.fmtDate(last.x)}` }, container);
     const text = (x, y, s, cls, anchor = 'middle') => { const e = svgEl('text', { x, y, 'text-anchor': anchor, class: cls }, svg); e.textContent = s; return e; };
     const g = svgEl('g', { class: 'grid' }, svg), td = ys.step % 1 ? 1 : 0;
-    ys.ticks.forEach((v) => { svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, g); text(m.l - 7, Y(v) + 4, GT.fmt(v, td), 'tick', 'end'); });
+    ys.ticks.forEach((v) => { svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, g); text(m.l - 7, Y(v) + 4, o.tick ? o.tick(v) : GT.fmt(v, td), 'tick', 'end'); });
     timeTicks(x0, x1, Math.max(2, Math.floor(pw / 74))).forEach((k) => { const x = X(k.t); if (x > m.l + 14 && x < W - 20) text(x, base + 18, k.label, 'tick'); });
     bands.forEach((b) => {
       const a = Math.max(b.x0, x0), e = Math.min(b.x1 + DAY, x1); if (e <= a) return;
@@ -636,7 +642,7 @@
 
     // Zones de couleur : les phases, et du neutre entre elles
     const zones = []; let cur = x0;
-    (o.zones || []).filter((z) => z.x1 > x0 && z.x0 < x1).sort((a, b) => a.x0 - b.x0).forEach((z) => {
+    allZones.filter((z) => z.x1 > x0 && z.x0 < x1).sort((a, b) => a.x0 - b.x0).forEach((z) => {
       const a = Math.max(z.x0, cur), b = Math.min(z.x1, x1); if (b <= a) return;
       if (a > cur) zones.push({ a: cur, b: a, color: NO_PHASE });
       zones.push({ a, b, color: z.color, label: z.label }); cur = b;
@@ -674,7 +680,7 @@
     const top = pts.reduce((a, p) => (p.y > a.y ? p : a)), bot = pts.reduce((a, p) => (p.y < a.y ? p : a));
     if (top.y !== bot.y) [[top, -12], [bot, 21]].forEach(([p, dy]) => {
       svgEl('circle', { cx: X(p.x), cy: Y(p.y), r: 4.5, class: 'dot', style: `fill:${colorAt(p.x)}` }, svg);
-      const s = `${GT.fmt(p.y, dec)} le ${GT.fmtDate(p.x, 'day')}`, half = s.length * 3.5;
+      const s = `${o.fmt ? o.fmt(p.y) : GT.fmt(p.y, dec)} ${day(p.x)}`, half = s.length * 3.5;
       text(Math.max(m.l + half, Math.min(W - m.r - half, X(p.x))), Math.min(base - 5, Y(p.y) + dy), s, 'track-ext');
     });
     svgEl('circle', { cx: X(last.x), cy: Y(last.y), r: 6.5, class: 'dot', style: `fill:${colorAt(last.x)}` }, svg);
@@ -698,14 +704,67 @@
     hit.addEventListener('keydown', (ev) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[ev.key]; if (d) { show(idx + d); ev.preventDefault(); } if (ev.key === 'Escape') reset(); });
   };
 
-  /** Mini-courbe d'une ligne de liste (décorative : la valeur est écrite à côté). */
-  GT.spark = function (parent, pts) {
+  /** Mini-courbe d'une ligne de liste (décorative : la valeur est écrite à côté). color : texte ou fonction de x. */
+  GT.spark = function (parent, pts, color) {
     const W = 64, H = 26, svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'spark', 'aria-hidden': 'true' }, parent);
-    if (pts.length < 2) return;
+    if (!pts || pts.length < 2) return;
     const a = pts[0].x, b = pts[pts.length - 1].x, ys = pts.map((p) => p.y), lo = Math.min(...ys), hi = Math.max(...ys);
-    const P = pts.map((p) => [3 + ((p.x - a) / (b - a || 1)) * (W - 6), hi === lo ? H / 2 : H - 4 - ((p.y - lo) / (hi - lo)) * (H - 8)].map((v) => v.toFixed(1)).join(','));
-    svgEl('polyline', { points: P.join(' ') }, svg);
-    const [cx, cy] = P[P.length - 1].split(','); svgEl('circle', { cx, cy, r: 2.8 }, svg);
+    const P = pts.map((p) => [3 + ((p.x - a) / (b - a || 1)) * (W - 6), hi === lo ? H / 2 : H - 4 - ((p.y - lo) / (hi - lo)) * (H - 8)]);
+    const col = (x) => (typeof color === 'function' ? color(x) : color) || NO_PHASE;
+    // Un tracé par couleur : la mini-courbe reprend les couleurs du grand graphique
+    let run = [P[0]], c = col(pts[0].x);
+    const flush = () => { if (run.length > 1) svgEl('polyline', { points: run.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' '), style: `stroke:${c}` }, svg); };
+    for (let i = 1; i < P.length; i++) { const k = col((pts[i - 1].x + pts[i].x) / 2); if (k !== c) { flush(); run = [P[i - 1]]; c = k; } run.push(P[i]); }
+    flush();
+    svgEl('circle', { cx: P[P.length - 1][0], cy: P[P.length - 1][1], r: 2.8, style: `fill:${c}` }, svg);
+  };
+
+  /* ---------- Barres : même lecture que la courbe de suivi ----------
+     o : data [{ name, short, parts: [{ v, color }] } ou { name, short, y0, y1, color }, value, more],
+         rest { value, date, more }, tick, lines [{ y, label }], invert, height, label */
+  GT.barTrack = function (container, o) {
+    container.replaceChildren();
+    container.classList.add('chart', 'track');
+    const D = o.data, head = h('div', 'track-head', null, container), hv = h('strong', null, null, head), hd = h('span', 'track-date', null, head), hc = h('span', 'track-more', null, head);
+    const read = (d) => { hv.textContent = d ? d.value : o.rest.value; hd.textContent = d ? d.name : o.rest.date; hc.textContent = (d ? d.more : o.rest.more) || ''; };
+    read(null);
+    const H = o.height || 320, W = Math.max(260, container.clientWidth || 600), m = { l: o.wideTicks ? 48 : 34, r: 4, t: 24, b: 28 };
+    const pw = W - m.l - m.r, ph = H - m.t - m.b, base = m.t + ph, float = D.some((d) => d.y0 !== undefined);
+    const sum = (d) => (d.parts || []).reduce((a, p) => a + p.v, 0), lines = o.lines || [];
+    let ys;
+    if (float) { const F = D.filter((d) => d.y0 !== undefined && d.y0 !== null); ys = niceScale(Math.min(...F.map((d) => d.y0)), Math.max(...F.map((d) => d.y1)), 5); }
+    else ys = niceScale(0, Math.max(...D.map(sum), ...lines.map((l) => l.y), o.min || 0) || 1, 4, true);
+    const Y = (v) => { const f = (v - ys.lo) / (ys.hi - ys.lo); return m.t + (o.invert ? f : 1 - f) * ph; };
+    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${o.label || ''} : ${o.rest.value}` }, container);
+    const text = (x, y, s, cls, anchor = 'middle') => { const e = svgEl('text', { x, y, 'text-anchor': anchor, class: cls }, svg); e.textContent = s; return e; };
+    const g = svgEl('g', { class: 'grid' }, svg);
+    ys.ticks.forEach((v) => { svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, g); text(m.l - 7, Y(v) + 4, (o.tick || ((x) => GT.fmt(x, x % 1 ? 1 : 0)))(v), 'tick', 'end'); });
+    const band = pw / D.length, bw = Math.max(2, Math.min(44, band * 0.72)), every = Math.max(1, Math.ceil(D.length / Math.max(2, Math.floor(pw / 46))));
+    const bars = D.map((d, i) => {
+      const cx = m.l + band * (i + 0.5), b = svgEl('g', { class: 'track-bar' }, svg), r = Math.min(4, bw / 3);
+      if (i % every === 0) text(cx, H - 8, d.short, 'tick');
+      if (float) { if (d.y0 !== null && d.y0 !== undefined) { const a = Math.min(Y(d.y0), Y(d.y1)); svgEl('rect', { x: cx - bw / 2, y: a, width: bw, height: Math.max(3, Math.abs(Y(d.y1) - Y(d.y0))), rx: r, style: `fill:${d.color}` }, b); } return b; }
+      let acc = 0; const P = d.parts.filter((p) => p.v > 0);
+      P.forEach((p, k) => {
+        const y1 = Y(acc), y0 = Y(acc + p.v), gap = k < P.length - 1 && y1 - y0 > 4 ? 1.5 : 0, x = cx - bw / 2, rr = k === P.length - 1 ? Math.min(r, y1 - y0) : 0; acc += p.v;
+        svgEl('path', { d: `M${x},${y1}V${y0 + gap + rr}Q${x},${y0 + gap} ${x + rr},${y0 + gap}H${x + bw - rr}Q${x + bw},${y0 + gap} ${x + bw},${y0 + gap + rr}V${y1}Z`, style: `fill:${p.color}` }, b);
+      });
+      return b;
+    });
+    lines.forEach((l) => {
+      svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(l.y), y2: Y(l.y), class: 'track-goal' }, svg);
+      const fw = l.label.length * 7 + 18, y = Y(l.y), x = W - m.r;
+      svgEl('path', { d: `M${x} ${y - 23}h${-fw}l7 9.5l-7 9.5h${fw}Z`, class: 'm-flag' }, svg); text(x - 6, y - 9, l.label, 'm-flag-text small', 'end');
+    });
+    const hit = svgEl('rect', { x: m.l, y: 0, width: pw + m.r, height: H, fill: 'transparent', tabindex: 0, class: 'hit' }, svg);
+    hit.setAttribute('aria-label', 'Parcourir les barres avec les flèches');
+    let idx = D.length;
+    const show = (i) => { idx = Math.max(0, Math.min(D.length - 1, i)); bars.forEach((b, k) => b.classList.toggle('dim', k !== idx)); read(D[idx]); };
+    const reset = () => { idx = D.length; bars.forEach((b) => b.classList.remove('dim')); read(null); };
+    const move = (ev) => show(Math.floor((ev.clientX - svg.getBoundingClientRect().left - m.l) / band));
+    hit.addEventListener('pointerdown', move); hit.addEventListener('pointermove', move);
+    ['pointerleave', 'pointercancel', 'blur'].forEach((e) => hit.addEventListener(e, reset));
+    hit.addEventListener('keydown', (ev) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[ev.key]; if (d) { show(idx + d); ev.preventDefault(); } if (ev.key === 'Escape') reset(); });
   };
 
   /* ---------- La montagne : la courbe de poids devient un relief ----------
