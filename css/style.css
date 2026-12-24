@@ -494,3 +494,17 @@ body[data-tab="accueil"] .topbar { background: var(--sky); }
 .paste-item { display: grid; gap: 2px; padding: 12px 0; } .paste-item + .paste-item { border-top: 2px solid var(--page); } .paste-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
 .paste .btn-row { margin-top: 12px; } .paste button[hidden] { display: none; }
 .steps { font-size: 17px; line-height: 1.5; padding-left: 24px; } .steps li + li { margin-top: 8px; }
+
+/* Onglet Poids : un graphique, toutes les mesures dessous */
+.track-panel { display: grid; gap: 3px; margin-bottom: 14px; } .track-panel > div > .card { margin: 0; border-radius: var(--radius) var(--radius) 0 0; padding-bottom: 16px; }
+.track-head { display: grid; gap: 1px; } .track-head strong { font-size: 46px; font-weight: 900; line-height: 1; letter-spacing: -0.04em; } .track-date { font-size: 16px; font-weight: 700; margin-top: 4px; } .track-more { font-size: 15px; color: var(--text-2); min-height: 1.45em; }
+.track-line { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; } .track .hit { touch-action: pan-y; }
+.track-goal { fill: none; stroke: var(--text); stroke-width: 2.5; stroke-dasharray: 0.5 7; stroke-linecap: round; } .m-flag-text.small { font-size: 13px; }
+.track-ext { fill: var(--text); font-size: 13px; font-weight: 800; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; } .track-phase { fill: #1B2B33; font-size: 13px; font-weight: 750; } .track .tick { font-size: 12px; }
+.track-says { margin: 12px 0 0; font-size: 15px; color: var(--text-2); line-height: 1.45; max-width: 70ch; } .track-empty { margin: 14px 0 0; padding: 18px; border-radius: 8px; background: var(--surface-2); color: var(--text-2); }
+.track-list { background: var(--surface); border-radius: 0 0 var(--radius) var(--radius); overflow: hidden; }
+.track-row { width: 100%; border: 0; border-top: 2px solid var(--page); background: none; cursor: pointer; text-align: left; display: grid; grid-template-columns: 1fr 64px 92px; align-items: center; gap: 14px; padding: 9px 20px; min-height: 56px; } .track-list > .track-row:first-child { border-top: 0; }
+.track-row:hover { background: var(--surface-2); } .track-row[aria-pressed="true"] { background: var(--surface-2); box-shadow: inset 6px 0 0 var(--sign-bar); } .track-row:focus-visible { outline-offset: -3px; }
+.track-name { font-size: 16px; font-weight: 650; line-height: 1.2; } [aria-pressed="true"] > .track-name { font-weight: 850; } .track-val { display: grid; justify-items: end; line-height: 1.25; font-size: 14px; color: var(--text-2); white-space: nowrap; } .track-val strong { font-size: 17px; font-weight: 850; color: var(--text); } .track-val .good { color: var(--good); } .track-val .bad { color: var(--bad); }
+.spark polyline { fill: none; stroke: var(--axis); stroke-width: 2; stroke-linejoin: round; } .spark circle { fill: var(--text); }
+.track-more-list summary, .fold summary { cursor: pointer; font-weight: 750; } .track-more-list summary { border-top: 2px solid var(--page); padding: 15px 20px; } .fold { margin-top: 14px; } .fold summary { font-size: 17px; } .fold > div { margin-top: 14px; }

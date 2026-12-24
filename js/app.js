@@ -14,7 +14,7 @@
 
   const state = {
     model: null, base: null, meta: null, tab: 'accueil',
-    poidsRange: 'tout', seancesRange: '1a', seancesCat: '', exo: null, recGroup: '', sessionsShown: 30, showWeight: false, retroYear: null,
+    poidsRange: 'tout', poidsMetric: 'poids', mesMetric: 'taille', seancesRange: '1a', seancesCat: '', exo: null, recGroup: '', sessionsShown: 30, showWeight: false, retroYear: null,
   };
 
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -526,70 +526,43 @@
 
   /* ---------- Vue : Poids ---------- */
   function viewPoids(root) {
-    const m = state.model, now = GT.nowNaive(), col = C();
+    const m = state.model, now = GT.nowNaive();
     const filters = h('div', 'filters', null, root);
     segmented(filters, RANGES, state.poidsRange, (k) => { state.poidsRange = k; render(); }, 'Période');
     const from = rangeStart(state.poidsRange, now);
     const w = m.weights.filter((x) => x.t >= from);
-    if (!w.length) { h('p', 'empty card', 'Aucune pesée sur cette période.', root); return; }
-    const f = w[0], l = w[w.length - 1];
-    const lo = w.reduce((a, b) => (b.poids < a.poids ? b : a)), hi = w.reduce((a, b) => (b.poids > a.poids ? b : a));
-    const tiles = h('div', 'tiles', null, root);
-    tile(tiles, { label: 'Dernière pesée', value: fmt(l.poids, 1), unit: 'kg', note: GT.fmtDate(l.t) });
-    tile(tiles, { label: 'Variation sur la période', value: GT.fmtSigned(l.poids - f.poids), unit: 'kg', note: `depuis le ${GT.fmtDate(f.t)}` });
-    tile(tiles, { label: 'Plus bas', value: fmt(lo.poids, 1), unit: 'kg', note: GT.fmtDate(lo.t) });
-    tile(tiles, { label: 'Plus haut', value: fmt(hi.poids, 1), unit: 'kg', note: GT.fmtDate(hi.t) });
-    tile(tiles, { label: 'Moyenne', value: fmt(w.reduce((a, b) => a + b.poids, 0) / w.length, 1), unit: 'kg', note: plural(w.length, 'pesée', 'pesées') });
-    const gs = goalState(m, l.poids);
-    if (gs) tile(tiles, { label: `Objectif (${gs.p.phase.toLowerCase()})`, value: fmt(gs.p.cible, 1), unit: 'kg', note: gs.reached ? 'atteint 🏆' : `encore ${GT.fmtSigned(gs.rest)} kg${gs.p.fin ? ' d’ici le ' + GT.fmtDate(gs.p.fin) : ''}` });
-    if (gs && gs.p.rythme !== null) tile(tiles, { label: 'Rythme sur 4 semaines', value: m.rate.value !== null ? GT.fmtSigned(m.rate.value, 2) : '–', unit: 'kg/sem.', note: `cible ${GT.fmtSigned(gs.p.rythme, 2)} kg/sem.${m.rate.value === null ? ' · pèse-toi 3-4 fois par semaine' : ''}` });
-
-    const ov = weightOverlay(m, from, now);
-    const xDomain = [Math.min(f.t, isFinite(from) ? from : f.t), Math.max(l.t, ov.xEnd)];
-    const xData = [xDomain[0], Math.max(l.t, now)];
-    const wc = card(root, {
-      title: 'Évolution du poids', sub: m.phases.some((p) => p.fin) ? 'kg · les pointillés montrent la trajectoire visée pour chaque objectif' : 'kg · une mesure par pesée',
-      table: () => ({ cols: [{ label: 'Date', get: (x) => GT.fmtDate(x.t) }, { label: 'Heure', get: (x) => GT.fmtDate(x.t, 'time') }, { label: 'Poids (kg)', num: true, get: (x) => fmt(x.poids, 1) }], rows: [...w].reverse() }),
-    });
-    draw(GT.lineChart, wc, { series: [{ name: 'Poids', color: col.s1, points: w.map((x) => ({ x: x.t, y: x.poids })), area: false }], unit: 'kg', refLines: ov.refLines, paths: ov.paths, markers: ov.markers, bands: eventBands(m), xDomain, height: 300 });
-
-    eventsCard(root, m.events.filter((e) => e.fin >= from), 'Événements', 'ce qui explique certaines variations · à compléter dans l’onglet Événements du fichier');
-
-    h('h2', 'section-title', 'Composition corporelle', root);
-    h('p', 'section-sub', 'Mesures de ta balance (impédancemètre). Elles varient avec l’hydratation : regarde la tendance, pas une pesée isolée.', root);
-    const grid = h('div', 'grid pairs', null, root);
-    const METRICS = [
-      ['graissePct', 'Graisse', '%', 1, false],
-      ['graisseKg', 'Masse grasse', 'kg', 1, false],
-      ['maigre', 'Masse maigre', 'kg', 1, true],
-      ['msqKg', 'Muscle squelettique', 'kg', 1, true],
-      ['eauPct', 'Eau', '%', 1, null],
-      ['imc', 'IMC', '', 1, null],
-      ['metab', 'Métabolisme de base', 'kcal', 0, null],
-      ['ageMetab', 'Âge métabolique', 'ans', 0, false],
-      ['obesite', "Degré d'obésité", '%', 1, null],
-      ['prot', 'Protéines', '%', 1, null],
-      ['visc', 'Graisse viscérale', '', 1, false],
-    ];
-    METRICS.forEach(([k, name, unit, dec, upGood]) => {
-      const pts = w.filter((x) => x[k] !== null && x[k] !== undefined).map((x) => ({ x: x.t, y: x[k] }));
-      if (!pts.length) return;
-      const d = pts[pts.length - 1].y - pts[0].y;
-      const good = upGood === null || Math.abs(d) < 1e-9 ? null : (d > 0) === upGood;
-      const c = card(grid, {
-        title: name, sub: `${fmt(pts[pts.length - 1].y, dec)} ${unit}`.trim(),
-        table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: `${name}${unit ? ' (' + unit + ')' : ''}`, num: true, get: (p) => fmt(p.y, dec) }], rows: [...pts].reverse() }),
-      });
-      const dl = h('p', 'mini-delta ' + (pts.length > 1 && good === true ? 'good' : pts.length > 1 && good === false ? 'bad' : 'neutral'), pts.length > 1 ? `${GT.fmtSigned(d, dec)} ${unit === '%' ? 'pt' : unit} sur la période`.replace('  ', ' ') : `première mesure le ${GT.fmtDate(pts[0].x)}`, c.parentElement.querySelector('.card-head div'));
-      dl.title = good === null ? '' : good ? 'dans le bon sens' : 'dans le mauvais sens';
-      draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: dec, unit, height: 210, xDomain: xData, bands: eventBands(m, false), endLabel: false, maxDots: 40, tipDate: (t) => GT.fmtDate(t) });
-    });
-    evenGrid(grid);
+    if (!w.length) h('p', 'empty card', 'Aucune pesée sur cette période.', root);
+    else {
+      const l = w[w.length - 1], gs = goalState(m, l.poids), p = gs && gs.p, x0 = Math.min(w[0].t, isFinite(from) ? from : w[0].t);
+      const goal = p && p.fin && p.fin > now && p.depart !== null ? { from: { x: p.debut, y: p.depart }, to: { x: p.fin, y: p.cible } } : p ? { from: { x: x0, y: p.cible }, to: { x: now, y: p.cible } } : null;
+      const says = [`Moyenne de ${fmt(avgOf(w.map((x) => x.poids)), 1)} kg sur ${plural(w.length, 'pesée', 'pesées')}.`];
+      if (gs) says.push(gs.reached ? `Objectif de ${fmt(p.cible, 1)} kg atteint.` : `Encore ${fmt(Math.abs(gs.rest), 1)} kg ${gs.rest > 0 ? 'à prendre' : 'à perdre'}${p.fin ? ` d’ici le ${GT.fmtDate(p.fin)}` : ''}.`);
+      if (gs && p.rythme !== null && !gs.reached) says.push(m.rate.value !== null ? `Ton rythme : ${GT.fmtSigned(m.rate.value, 2)} kg par semaine, pour ${GT.fmtSigned(p.rythme, 2)} visés.` : `Rythme visé : ${GT.fmtSigned(p.rythme, 2)} kg par semaine. Pèse-toi 3 ou 4 fois par semaine pour mesurer le tien.`);
+      const est = 'Estimation de la balance, sensible à l’hydratation : regarde la tendance, pas une pesée isolée.';
+      const M = (k, name, unit, dec, upGood, more) => ({ k, name, unit, dec, upGood, more, says: est, points: w.filter((x) => x[k] !== null && x[k] !== undefined).map((x) => ({ x: x.t, y: x[k] })) });
+      trackPanel(root, 'poidsMetric', [
+        { ...M('poids', 'Poids', 'kg', 1, null), says: says.join(' '), goal, xEnd: goal ? weightOverlay(m, from, now).xEnd : now },
+        M('graissePct', 'Graisse', '%', 1, false), M('graisseKg', 'Masse grasse', 'kg', 1, false), M('maigre', 'Masse maigre', 'kg', 1, true), M('msqKg', 'Muscle squelettique', 'kg', 1, true),
+        M('eauPct', 'Eau', '%', 1, null, true), M('prot', 'Protéines', '%', 1, null, true), M('imc', 'IMC', '', 1, null, true), M('metab', 'Métabolisme de base', 'kcal', 0, null, true),
+        M('ageMetab', 'Âge métabolique', 'ans', 0, false, true), M('obesite', "Degré d'obésité", '%', 1, null, true), M('visc', 'Graisse viscérale', '', 1, false, true),
+      ], x0, now);
+    }
 
     phasesSection(root);
     mensurations(root, from, now);
 
-    const tc = card(root, { title: 'Toutes les pesées', sub: 'de la plus récente à la plus ancienne · la couleur de la ligne indique la phase' });
+    const evs = m.events.filter((e) => e.fin >= from && e.debut <= now);
+    if (evs.length) {
+      const ul = h('ul', 'events', null, fold(root, `Événements de la période (${evs.length})`));
+      [...evs].reverse().forEach((e) => {
+        const li = h('li', null, null, ul);
+        h('strong', null, e.titre, li);
+        h('span', 'muted small', e.fin > e.debut ? `du ${GT.fmtDate(e.debut)} au ${GT.fmtDate(e.fin)}` : `le ${GT.fmtDate(e.debut)}`, li);
+        if (e.note) h('p', null, e.note, li);
+      });
+    }
+    if (!w.length) return;
+    const tc = fold(root, `Toutes les pesées (${w.length})`);
     if (m.phases.length) phaseLegend(tc, m.phases.filter((p) => p.debut <= now));
     GT.table(tc, [
       { label: 'Date', get: (x) => GT.fmtDate(x.t) }, { label: 'Heure', get: (x) => GT.fmtDate(x.t, 'time') },
@@ -607,61 +580,68 @@
     });
   }
 
+  /** Bloc replié : le détail reste accessible sans allonger la page. */
+  function fold(root, title) {
+    const d = h('details', 'card fold', null, root);
+    h('summary', null, title, d);
+    return h('div', null, null, d);
+  }
+
+  /** Un grand graphique et, dessous, toutes les mesures : toucher une ligne l'affiche dans le graphique. */
+  function trackPanel(root, key, all, x0, now) {
+    const list = all.filter((x) => x.points.length), m = state.model;
+    if (!list.length) return;
+    const zones = m.phases.map((p) => ({ x0: GT.dayStart(p.debut), x1: p.fin ? GT.dayStart(p.fin) + DAY : Infinity, label: p.phase, color: `var(${phaseVar(p)})` }));
+    const box = h('div', 'track-panel', null, root), chart = h('div', null, null, box), rows = h('div', 'track-list', null, box), btns = new Map();
+    const show = (k, live) => {
+      const s = list.find((x) => x.k === k) || list[0];
+      state[key] = s.k;
+      btns.forEach((b, bk) => b.setAttribute('aria-pressed', String(bk === s.k)));
+      chart.replaceChildren();
+      const c = card(chart, { title: s.name, table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: `${s.name}${s.unit ? ' (' + s.unit + ')' : ''}`, num: true, get: (p) => fmt(p.y, s.dec) }], rows: [...s.points].reverse() }) });
+      const opts = { points: s.points, zones, bands: eventBands(m), goal: s.goal, xDomain: [x0, Math.max(s.xEnd || now, s.points[s.points.length - 1].x)], unit: s.unit, dec: s.dec, label: s.name, height: innerWidth >= 800 ? 380 : 330 };
+      if (live) { c.__chart = { fn: GT.trackChart, opts }; GT.trackChart(c, opts); } else draw(GT.trackChart, c, opts);
+      if (s.says) h('p', 'track-says', s.says, chart.firstChild);
+      if (live) { const y = box.getBoundingClientRect().top; if (y < 60) scrollTo({ top: scrollY + y - 70, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+    };
+    const row = (parent, s) => {
+      const b = h('button', 'track-row', null, parent), pts = s.points, l = pts[pts.length - 1], d = l.y - pts[0].y, flat = Math.abs(d) < 0.5 / 10 ** s.dec;
+      b.type = 'button';
+      h('span', 'track-name', s.name, b); GT.spark(b, pts);
+      const v = h('span', 'track-val', null, b);
+      h('strong', null, `${fmt(l.y, s.dec)} ${s.unit}`.trim(), v);
+      h('span', pts.length < 2 || flat || s.upGood === null ? '' : (d > 0) === s.upGood ? 'good' : 'bad', pts.length < 2 ? '1 mesure' : flat ? 'stable' : `${GT.fmtSigned(d, s.dec)} ${s.unit === '%' ? 'pt' : s.unit}`.trim(), v);
+      b.addEventListener('click', () => show(s.k, true)); btns.set(s.k, b);
+    };
+    list.filter((s) => !s.more).forEach((s) => row(rows, s));
+    const more = list.filter((s) => s.more);
+    if (more.length) { const d = h('details', 'track-more-list', null, rows); h('summary', null, `${more.length} autres mesures`, d); more.forEach((s) => row(d, s)); if (more.some((s) => s.k === state[key])) d.open = true; }
+    show(state[key], false);
+  }
+
   function mensurations(root, from, now) {
-    const m = state.model, col = C();
+    const m = state.model, all = m.mesures;
     h('h2', 'section-title', 'Mensurations', root);
-    h('p', 'section-sub', 'Le tour de taille dit si la prise de masse reste propre ; épaules, poitrine et bras montrent la carrure qui se construit.', root);
-    const all = m.mesures;
     if (!all.length) {
-      const c = card(root, { title: 'Pas encore de mesure' });
-      h('p', null, 'Ajoute une ligne par semaine dans l’onglet Mensurations de ton fichier Excel, puis réimporte-le depuis l’onglet Données.', c);
+      const c = card(root, { title: 'Pas encore de mesure', expand: false });
+      h('p', null, 'Une mesure par semaine suffit, le matin à jeun.', c);
       const ul = h('ul', 'rules', null, c);
-      h('li', null, 'Tour de taille : au niveau du nombril, le matin à jeun, ventre relâché.', ul);
+      h('li', null, 'Tour de taille : au niveau du nombril, ventre relâché.', ul);
       h('li', null, 'Épaules : tour complet au point le plus large, bras le long du corps.', ul);
       h('li', null, 'Bras : contracté, au plus gros du biceps. Poitrine et cuisse : au plus large.', ul);
+      const b = h('button', 'primary', 'Saisir mes mesures', c); b.type = 'button'; b.addEventListener('click', () => openEntry('mesure'));
       return;
     }
-    const ms = all.filter((x) => x.t >= from);
-    // Ratio épaules / taille : la silhouette en V, mesurée le même jour
-    const both = all.filter((x) => x.epaules !== null && x.taille !== null);
-    if (both.length) {
-      const last = both[both.length - 1], firstR = both[0];
-      const r = last.epaules / last.taille, r0 = firstR.epaules / firstR.taille;
-      const tiles = h('div', 'tiles', null, root);
-      tile(tiles, { label: 'Ratio épaules / taille', value: fmt(r, 2), note: `${fmt(last.epaules, 1)} ÷ ${fmt(last.taille, 1)} cm · plus il monte, plus la silhouette est en V`, delta: both.length > 1 ? `${GT.fmtSigned(r - r0, 2)} depuis le ${GT.fmtDate(firstR.t)}` : null, good: both.length > 1 ? r >= r0 : null });
-      const lp = lastMeasure(m, 'poitrine');
-      if (lp) tile(tiles, { label: 'Poitrine', value: fmt(lp.poitrine, 1), unit: 'cm', note: `mesurée le ${GT.fmtDate(lp.t)}` });
-      const lt = lastMeasure(m, 'taille');
-      if (lt) tile(tiles, { label: 'Tour de taille', value: fmt(lt.taille, 1), unit: 'cm', note: `mesuré le ${GT.fmtDate(lt.t)} · repère pour garder les abdos` });
-    }
-    const KEYS = [['taille', 'Tour de taille', false], ['epaules', 'Épaules', true], ['poitrine', 'Poitrine', true], ['cuisse', 'Cuisse', true]];
-    const grid = h('div', 'grid pairs', null, root);
-    // Bras : droit et gauche sur le même graphique (même unité, une seule échelle)
-    const bD = ms.filter((x) => x.brasD !== null).map((x) => ({ x: x.t, y: x.brasD }));
-    const bG = ms.filter((x) => x.brasG !== null).map((x) => ({ x: x.t, y: x.brasG }));
-    if (bD.length || bG.length) {
-      const series = [{ name: 'Bras droit', color: col.s1, points: bD }, { name: 'Bras gauche', color: col.s2, points: bG }].filter((s) => s.points.length);
-      const lastBoth = [...ms].reverse().find((x) => x.brasD !== null && x.brasG !== null);
-      const c = card(grid, {
-        title: 'Bras', sub: series.map((s) => `${s.name.replace('Bras ', '')} ${fmt(s.points[s.points.length - 1].y, 1)} cm`).join(' · '), legend: series.length > 1 ? series : null,
-        table: () => ({ cols: [{ label: 'Date', get: (x) => GT.fmtDate(x.t) }, { label: 'Droit (cm)', num: true, get: (x) => (x.brasD !== null ? fmt(x.brasD, 1) : '') }, { label: 'Gauche (cm)', num: true, get: (x) => (x.brasG !== null ? fmt(x.brasG, 1) : '') }], rows: ms.filter((x) => x.brasD !== null || x.brasG !== null).reverse() }),
-      });
-      if (lastBoth) h('p', 'mini-delta neutral', `écart droit / gauche : ${fmt(Math.abs(lastBoth.brasD - lastBoth.brasG), 1)} cm${Math.abs(lastBoth.brasD - lastBoth.brasG) <= 1.5 ? ' (normal)' : ' (à surveiller)'}`, c.parentElement.querySelector('.card-head div'));
-      draw(GT.lineChart, c, { series, yDec: 1, unit: 'cm', height: 210, endLabel: false, tipDate: (t) => GT.fmtDate(t) });
-    }
-    KEYS.forEach(([k, name, upGood]) => {
-      const pts = ms.filter((x) => x[k] !== null).map((x) => ({ x: x.t, y: x[k] }));
-      if (!pts.length) return;
-      const d = pts[pts.length - 1].y - pts[0].y;
-      const good = Math.abs(d) < 0.05 ? null : (d > 0) === upGood;
-      const c = card(grid, {
-        title: name, sub: `${fmt(pts[pts.length - 1].y, 1)} cm`,
-        table: () => ({ cols: [{ label: 'Date', get: (p) => GT.fmtDate(p.x) }, { label: `${name} (cm)`, num: true, get: (p) => fmt(p.y, 1) }], rows: [...pts].reverse() }),
-      });
-      h('p', 'mini-delta ' + (good === true ? 'good' : good === false ? 'bad' : 'neutral'), pts.length > 1 ? `${GT.fmtSigned(d, 1)} cm sur la période` : `première mesure le ${GT.fmtDate(pts[0].x)}`, c.parentElement.querySelector('.card-head div'));
-      draw(GT.lineChart, c, { series: [{ name, color: col.s1, points: pts }], yDec: 1, unit: 'cm', height: 210, endLabel: false, tipDate: (t) => GT.fmtDate(t) });
-    });
-    evenGrid(grid);
+    const inR = all.filter((x) => x.t >= from), ms = inR.length ? inR : all;
+    const both = [...all].reverse().find((x) => x.brasD !== null && x.brasG !== null), gap = both ? Math.abs(both.brasD - both.brasG) : null;
+    const arms = both ? `Écart entre les deux bras : ${fmt(gap, 1)} cm, ${gap <= 1.5 ? 'c’est normal' : 'à surveiller'}.` : '';
+    const M = (k, name, upGood, says, get) => ({ k, name, unit: 'cm', dec: 1, upGood, says, points: ms.map((x) => ({ x: x.t, y: get ? get(x) : x[k] })).filter((q) => q.y !== null) });
+    trackPanel(root, 'mesMetric', [
+      M('taille', 'Tour de taille', false, 'S’il reste stable pendant la prise de masse, la prise est propre.'),
+      M('epaules', 'Épaules', true, 'Elles construisent la carrure.'), M('poitrine', 'Poitrine', true, ''),
+      M('brasD', 'Bras droit', true, arms), M('brasG', 'Bras gauche', true, arms), M('cuisse', 'Cuisse', true, ''),
+      { ...M('ratio', 'Épaules / taille', true, 'Plus ce ratio monte, plus la silhouette est en V.', (x) => (x.epaules !== null && x.taille ? x.epaules / x.taille : null)), unit: '', dec: 2 },
+    ], ms[0].t, now);
   }
 
   /* ---------- Vue : Séances ---------- */

@@ -48,7 +48,7 @@ Dépendances : Python 3 avec `openpyxl` et `xlrd` (installées automatiquement p
 ## Onglets
 
 - **Accueil** : poids du jour sur sa montagne (le relief est la courbe de poids, le drapeau est l'objectif), sommeil, niveau GOAT, « À faire » (ce qui reste à saisir ou importer) et « À retenir » (à surveiller, puis ce qui va bien).
-- **Poids** : courbe de poids, plus bas et plus haut, composition corporelle (graisse, masse maigre, muscle, eau, métabolisme…) et toutes les pesées.
+- **Poids** : un seul grand graphique coloré par phase (plus haut, plus bas, objectif, événements), avec dessous la liste des mesures de composition ; toucher une ligne l'affiche dans le graphique, glisser le doigt donne la valeur de chaque date. Même principe pour les mensurations.
 - **Séances** : calendrier, fréquence, volume, types de séance, groupes musculaires, jours d'entraînement et historique détaillé.
 - **Exercices** : progression par exercice (1RM estimé et charge max) et tableau de tous les records.
 - **Niveau GOAT** : XP, niveaux et badges.

@@ -590,6 +590,124 @@
     });
   };
 
+  /* ---------- Suivi d'une mesure : une courbe, tout dessus ----------
+     La couleur suit la phase (sèche, prise de masse…). En haut, la valeur : la dernière, ou celle
+     que le doigt survole. Plus haut et plus bas sont écrits sur la courbe, l'objectif est un drapeau.
+     o : points [{x,y}], zones [{x0,x1,label,color}], bands, goal { from, to } | null, xDomain, unit, dec, height, label */
+  const NO_PHASE = 'var(--text-2)';
+  GT.trackChart = function (container, o) {
+    container.replaceChildren();
+    container.classList.add('chart', 'track');
+    const pts = o.points, last = pts[pts.length - 1], first = pts[0], dec = o.dec ?? 1, u = o.unit ? (o.unit === '%' ? '\u00a0%' : ' ' + o.unit) : '';
+    const val = (v) => GT.fmt(v, dec) + u, du = o.unit === '%' ? ' pt' : u;
+    const head = h('div', 'track-head', null, container), hv = h('strong', null, null, head), hd = h('span', 'track-date', null, head), hc = h('span', 'track-more', null, head);
+    const bands = o.bands || [];
+    const read = (p, live) => {
+      hv.textContent = val(p.y);
+      hd.textContent = GT.fmtDate(p.x, live ? 'long' : 'short');
+      const ev = bands.filter((b) => p.x >= b.x0 && p.x < b.x1 + DAY).map((b) => b.name);
+      hc.textContent = [p !== first ? `${GT.fmtSigned(p.y - first.y, dec)}${du} depuis le ${GT.fmtDate(first.x, 'day')}` : 'Première mesure de la période', ...(live ? ev : [])].join(', ');
+    };
+    read(last, false);
+    if (pts.length < 2) { h('p', 'track-empty', 'La courbe apparaîtra dès ta prochaine mesure.', container); return; }
+
+    const H = o.height || 320, W = Math.max(260, container.clientWidth || 600), m = { l: 34, r: 10, t: o.goal ? 44 : 30, b: 58 };
+    let [x0, x1] = o.xDomain || [first.x, last.x];
+    if (x1 - x0 < DAY * 6) { x0 -= DAY * 3; x1 += DAY * 3; }
+    const pw = W - m.l - m.r, ph = H - m.t - m.b, X = (v) => m.l + ((v - x0) / (x1 - x0)) * pw;
+    let goal = null;
+    if (o.goal) {
+      const { from: a, to: b } = o.goal, at = (x) => (b.x === a.x ? b.y : a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x));
+      const xa = Math.max(a.x, x0), xb = Math.min(b.x, x1);
+      if (xb > xa) goal = { a: { x: xa, y: at(xa) }, b: { x: xb, y: at(xb) }, cut: xb < b.x, y: b.y };
+    }
+    const vals = [...pts.map((p) => p.y), ...(goal ? [goal.a.y, goal.b.y] : [])];
+    const lo = Math.min(...vals), hi = Math.max(...vals), pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.02 || 1;
+    const ys = niceScale(lo - pad, hi + pad * 0.4, 4), Y = (v) => m.t + (1 - (v - ys.lo) / (ys.hi - ys.lo)) * ph, base = m.t + ph;
+    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${o.label || ''} : ${val(last.y)} le ${GT.fmtDate(last.x)}` }, container);
+    const text = (x, y, s, cls, anchor = 'middle') => { const e = svgEl('text', { x, y, 'text-anchor': anchor, class: cls }, svg); e.textContent = s; return e; };
+    const g = svgEl('g', { class: 'grid' }, svg), td = ys.step % 1 ? 1 : 0;
+    ys.ticks.forEach((v) => { svgEl('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, g); text(m.l - 7, Y(v) + 4, GT.fmt(v, td), 'tick', 'end'); });
+    timeTicks(x0, x1, Math.max(2, Math.floor(pw / 74))).forEach((k) => { const x = X(k.t); if (x > m.l + 14 && x < W - 20) text(x, base + 18, k.label, 'tick'); });
+    bands.forEach((b) => {
+      const a = Math.max(b.x0, x0), e = Math.min(b.x1 + DAY, x1); if (e <= a) return;
+      svgEl('rect', { x: X(a), y: m.t, width: Math.max(2, X(e) - X(a)), height: ph, class: 'event-band' }, svg);
+    });
+
+    // Zones de couleur : les phases, et du neutre entre elles
+    const zones = []; let cur = x0;
+    (o.zones || []).filter((z) => z.x1 > x0 && z.x0 < x1).sort((a, b) => a.x0 - b.x0).forEach((z) => {
+      const a = Math.max(z.x0, cur), b = Math.min(z.x1, x1); if (b <= a) return;
+      if (a > cur) zones.push({ a: cur, b: a, color: NO_PHASE });
+      zones.push({ a, b, color: z.color, label: z.label }); cur = b;
+    });
+    if (cur < x1) zones.push({ a: cur, b: x1, color: NO_PHASE });
+    const uid = 't' + Math.random().toString(36).slice(2, 8), defs = svgEl('defs', {}, svg);
+    const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
+    const colorAt = (x) => (zones.find((z) => x >= z.a && x <= z.b) || { color: NO_PHASE }).color;
+    zones.forEach((z, i) => {
+      const xa = i ? X(z.a) : 0, xb = i === zones.length - 1 ? W : X(z.b);
+      svgEl('rect', { x: xa, y: 0, width: Math.max(0, xb - xa), height: H }, svgEl('clipPath', { id: `${uid}c${i}` }, defs));
+      const gr = svgEl('linearGradient', { id: `${uid}g${i}`, x1: 0, x2: 0, y1: m.t, y2: base, gradientUnits: 'userSpaceOnUse' }, defs);
+      svgEl('stop', { offset: 0, 'stop-opacity': 0.42, style: `stop-color:${z.color}` }, gr); svgEl('stop', { offset: 1, 'stop-opacity': 0.04, style: `stop-color:${z.color}` }, gr);
+      const c = svgEl('g', { 'clip-path': `url(#${uid}c${i})` }, svg);
+      svgEl('path', { d: `${line}L${X(last.x)},${base}L${X(first.x)},${base}Z`, fill: `url(#${uid}g${i})` }, c);
+      svgEl('path', { d: line, class: 'track-line', style: `stroke:${z.color}` }, c);
+      // Bandeau des phases sous l'axe
+      if (z.label) {
+        const x = X(z.a), w = X(z.b) - x, fit = [z.label, z.label.split(' ').pop().replace(/^./, (s) => s.toUpperCase())].find((s) => s.length * 7.3 + 10 < w);
+        svgEl('rect', { x: x + 1, y: H - 27, width: Math.max(3, w - 2), height: 22, rx: 4, style: `fill:${z.color}` }, svg);
+        if (fit) text(x + w / 2, H - 11, fit, 'track-phase');
+      }
+    });
+    if (pw / pts.length >= 9) pts.forEach((p) => svgEl('circle', { cx: X(p.x), cy: Y(p.y), r: 3.5, class: 'dot', style: `fill:${colorAt(p.x)}` }, svg));
+
+    if (goal) {
+      const gx = X(goal.b.x), gy = Y(goal.b.y);
+      svgEl('path', { d: `M${X(goal.a.x)},${Y(goal.a.y)}L${gx},${gy}`, class: 'track-goal' }, svg);
+      const s = `${goal.cut ? 'Vers ' : ''}${GT.fmt(goal.y, goal.y % 1 ? 1 : 0)}${u}`, fw = s.length * 7.6 + 24, px = Math.min(gx, W - 3);
+      svgEl('path', { d: `M${px} ${gy}V${gy - 36}`, class: 'm-pole' }, svg);
+      svgEl('path', { d: `M${px} ${gy - 36}h${-fw}l8 10.5l-8 10.5h${fw}Z`, class: 'm-flag' }, svg);
+      text(px - 8, gy - 20.5, s, 'm-flag-text small', 'end');
+    }
+    // Plus haut et plus bas, directement sur la courbe
+    const top = pts.reduce((a, p) => (p.y > a.y ? p : a)), bot = pts.reduce((a, p) => (p.y < a.y ? p : a));
+    if (top.y !== bot.y) [[top, -12], [bot, 21]].forEach(([p, dy]) => {
+      svgEl('circle', { cx: X(p.x), cy: Y(p.y), r: 4.5, class: 'dot', style: `fill:${colorAt(p.x)}` }, svg);
+      const s = `${GT.fmt(p.y, dec)} le ${GT.fmtDate(p.x, 'day')}`, half = s.length * 3.5;
+      text(Math.max(m.l + half, Math.min(W - m.r - half, X(p.x))), Math.min(base - 5, Y(p.y) + dy), s, 'track-ext');
+    });
+    svgEl('circle', { cx: X(last.x), cy: Y(last.y), r: 6.5, class: 'dot', style: `fill:${colorAt(last.x)}` }, svg);
+
+    // Glisser le doigt (ou les flèches) fait défiler les mesures dans l'en-tête
+    const cross = svgEl('line', { y1: m.t, y2: base, class: 'crosshair', visibility: 'hidden' }, svg);
+    const mark = svgEl('circle', { r: 7, class: 'dot', visibility: 'hidden' }, svg);
+    const hit = svgEl('rect', { x: m.l, y: 0, width: pw + m.r, height: base, fill: 'transparent', tabindex: 0, class: 'hit' }, svg);
+    hit.setAttribute('aria-label', 'Parcourir les mesures avec les flèches');
+    let idx = pts.length - 1;
+    const show = (i) => {
+      idx = Math.max(0, Math.min(pts.length - 1, i)); const p = pts[idx];
+      cross.setAttribute('x1', X(p.x)); cross.setAttribute('x2', X(p.x)); cross.setAttribute('visibility', 'visible');
+      mark.setAttribute('cx', X(p.x)); mark.setAttribute('cy', Y(p.y)); mark.setAttribute('style', `fill:${colorAt(p.x)}`); mark.setAttribute('visibility', 'visible');
+      read(p, true);
+    };
+    const reset = () => { cross.setAttribute('visibility', 'hidden'); mark.setAttribute('visibility', 'hidden'); idx = pts.length - 1; read(last, false); };
+    const move = (ev) => { const xv = x0 + ((ev.clientX - svg.getBoundingClientRect().left - m.l) / pw) * (x1 - x0); let b = 0; pts.forEach((p, i) => { if (Math.abs(p.x - xv) < Math.abs(pts[b].x - xv)) b = i; }); show(b); };
+    hit.addEventListener('pointerdown', move); hit.addEventListener('pointermove', move);
+    ['pointerleave', 'pointercancel', 'blur'].forEach((e) => hit.addEventListener(e, reset));
+    hit.addEventListener('keydown', (ev) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[ev.key]; if (d) { show(idx + d); ev.preventDefault(); } if (ev.key === 'Escape') reset(); });
+  };
+
+  /** Mini-courbe d'une ligne de liste (décorative : la valeur est écrite à côté). */
+  GT.spark = function (parent, pts) {
+    const W = 64, H = 26, svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'spark', 'aria-hidden': 'true' }, parent);
+    if (pts.length < 2) return;
+    const a = pts[0].x, b = pts[pts.length - 1].x, ys = pts.map((p) => p.y), lo = Math.min(...ys), hi = Math.max(...ys);
+    const P = pts.map((p) => [3 + ((p.x - a) / (b - a || 1)) * (W - 6), hi === lo ? H / 2 : H - 4 - ((p.y - lo) / (hi - lo)) * (H - 8)].map((v) => v.toFixed(1)).join(','));
+    svgEl('polyline', { points: P.join(' ') }, svg);
+    const [cx, cy] = P[P.length - 1].split(','); svgEl('circle', { cx, cy, r: 2.8 }, svg);
+  };
+
   /* ---------- La montagne : la courbe de poids devient un relief ----------
      L'altitude est le poids. La chèvre est à la dernière pesée, le drapeau à l'objectif.
      o : weights [{ t, poids }], goal { y, x } | null, now, note { t, label } | null, height */
