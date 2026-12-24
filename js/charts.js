@@ -446,16 +446,17 @@
         const day = ws + d * DAY;
         if (day < GT.dayStart(o.start) || day > end) continue;
         const v = o.values.get(day);
-        const lv = level(v ? v.v : 0);
-        const r = svgEl('rect', { x: m.l + w * (cw + gapPx), y: m.t + d * (cell + gapPx), width: cw, height: cell, rx: 3, class: 'cal-cell l' + lv + (o.marked && o.marked(day) ? ' ev' : ''), tabindex: v ? 0 : -1 }, svg);
+        const lv = level(v ? v.v : 0), ev = (o.events || []).find((e) => day >= e.x0 && day <= e.x1), rows = [...(v ? v.rows : []), ...(ev ? [{ color: 'var(--text)', value: ev.name, label: 'événement' }] : [])];
+        const r = svgEl('rect', { x: m.l + w * (cw + gapPx), y: m.t + d * (cell + gapPx), width: cw, height: cell, rx: 3, class: 'cal-cell l' + lv + (ev ? ' ev' : ''), tabindex: v ? 0 : -1 }, svg);
+        if (ev) r.__ev = ev;
         if (v && v.color) r.style.fill = v.color;
-        if (v) {
-          const on = () => tip.show(m.l + w * (cw + gapPx) + cw / 2 - wrap.scrollLeft, m.t + d * (cell + gapPx), GT.fmtDate(day, 'long'), v.rows);
+        if (rows.length) {
+          const on = () => tip.show(m.l + w * (cw + gapPx) + cw / 2 - wrap.scrollLeft, m.t + d * (cell + gapPx), GT.fmtDate(day, 'long'), rows);
           r.addEventListener('pointerenter', on);
           r.addEventListener('focus', on);
           r.addEventListener('pointerleave', () => tip.hide());
           r.addEventListener('blur', () => tip.hide());
-          r.setAttribute('aria-label', GT.fmtDate(day, 'long') + ' : ' + v.rows.map((x) => x.value + ' ' + (x.label || '')).join(', '));
+          r.setAttribute('aria-label', GT.fmtDate(day, 'long') + ' : ' + rows.map((x) => x.value + ' ' + (x.label || '')).join(', '));
         }
       }
     }
@@ -465,7 +466,23 @@
       for (let i = 0; i <= 4; i++) h('span', 'cal-swatch l' + i, null, leg);
       h('span', null, 'Plus de volume', leg);
     }
-    if (o.marked) { h('span', 'cal-swatch ev-key', null, leg); h('span', null, o.markedLabel || 'Événement', leg); }
+    if (!leg.childElementCount) leg.remove();
+    // Événements nommés sous le calendrier : toucher un nom fait ressortir ses jours
+    if (o.events && o.events.length) {
+      const box = h('div', 'cal-events', null, container), d = (x) => GT.fmtDate(x, 'day');
+      let sel = null;
+      o.events.forEach((e) => {
+        const b = h('button', null, null, box); b.type = 'button'; b.setAttribute('aria-pressed', 'false');
+        h('i', 'cal-swatch ev-key', null, b); h('strong', null, e.name, b); h('span', null, e.x1 > e.x0 ? `${d(e.x0)} au ${d(e.x1)}` : d(e.x0), b);
+        b.addEventListener('click', () => {
+          sel = sel === e ? null : e;
+          box.querySelectorAll('button').forEach((q) => q.setAttribute('aria-pressed', String(q === b && !!sel)));
+          let first = null;
+          svg.querySelectorAll('.cal-cell').forEach((r) => { r.classList.toggle('dim', !!sel && r.__ev !== sel); if (sel && r.__ev === sel && !first) first = r; });
+          if (first) wrap.scrollLeft = +first.getAttribute('x') - 40;
+        });
+      });
+    }
     wrap.scrollLeft = wrap.scrollWidth;
   };
 

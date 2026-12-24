@@ -201,27 +201,39 @@
     const m = state.model, now = GT.nowNaive();
     const list = m.phases.filter((p) => p.cible !== null && p.debut <= now);
     if (!list.length) return;
-    h('h2', 'section-title', 'Tes objectifs, période par période', root);
-    const grid = h('div', 'grid two', null, root);
+    h('h2', 'section-title', 'Tes objectifs', root);
+    const grid = h('div', 'goals', null, root), kg = (v) => `${fmt(v, 1)} kg`, date = (t) => GT.fmtDate(t).slice(0, 10);
     [...list].reverse().forEach((p) => {
-      const st = phaseStats(m, p, now);
-      const status = st.reached ? 'Objectif atteint 🏆' : st.done ? (st.best ? `${Math.abs(p.cible - st.best.poids) < 1 ? 'Presque : à' : 'À'} ${fmt(Math.abs(p.cible - st.best.poids), 1)} kg de l’objectif` : 'Terminée') : 'En cours';
-      const c = card(grid, { title: `${p.phase} · ${GT.fmtDate(p.debut)} → ${p.fin ? GT.fmtDate(p.fin) : '…'}`, sub: p.notes || '' });
-      const head = c.parentElement.querySelector('.card-head');
-      head.querySelector('h3').prepend(Object.assign(document.createElement('span'), { className: 'phase-dot', style: `background: var(${phaseVar(p)})` }));
-      h('span', 'pill' + (st.reached ? ' gold' : ''), status, head.querySelector('.card-actions'));
-      const dl = h('dl', 'facts', null, c);
-      const row = (k, v) => { h('dt', null, k, dl); h('dd', null, v, dl); };
-      row('Objectif', `${p.depart !== null ? fmt(p.depart, 1) + ' → ' : ''}${fmt(p.cible, 1)} kg${p.rythme !== null ? ` (${GT.fmtSigned(p.rythme, 2)} kg/sem. visés)` : ''}`);
-      if (st.last) row(st.done ? 'Résultat' : 'Aujourd’hui', `${fmt(st.last.poids, 1)} kg le ${GT.fmtDate(st.last.t)}${st.change !== null ? ` (${GT.fmtSigned(st.change)} kg)` : ''}`);
-      if (st.best && st.best !== st.last) row(p.dir > 0 ? 'Poids le plus haut' : 'Poids le plus bas', `${fmt(st.best.poids, 1)} kg le ${GT.fmtDate(st.best.t)}`);
-      if (st.rate !== null) row('Rythme réel', `${GT.fmtSigned(st.rate, 2)} kg/sem.`);
-      if (st.fat !== null || st.lean !== null) row('Composition', `graisse ${GT.fmtSigned(st.fat)} kg · masse maigre ${GT.fmtSigned(st.lean)} kg`);
-      row('Séances', `${fmt(st.sessions)} (${fmt(st.perWeek, 1)} par semaine${p.seances ? `, objectif ${p.seances}` : ''})`);
-      if (!st.done && p.cible !== null && st.last) {
-        const gs = goalState(m, st.last.poids);
-        if (gs && gs.p === p) meter(c, gs.frac, 'Progression de la phase');
+      const st = phaseStats(m, p, now), c = h('section', 'goal' + (st.done ? '' : ' current'), null, grid);
+      c.style.setProperty('--phase', `var(${phaseVar(p)})`);
+      const hd = h('div', 'goal-head', null, c), ht = h('div', null, null, hd);
+      h('h3', null, p.phase, ht); h('span', 'muted', p.fin ? `du ${date(p.debut)} au ${date(p.fin)}` : `depuis le ${date(p.debut)}`, ht);
+      h('span', 'pill' + (st.reached ? ' gold' : ''), st.reached ? 'Atteint 🏆' : st.done ? 'Terminé' : 'En cours', hd);
+      // Le chiffre qui compte : ce qui reste à faire, ou le résultat une fois la période finie
+      const cur = st.last ? st.last.poids : null, rest = cur === null ? null : p.cible - cur, big = h('p', 'goal-big', null, c);
+      if (cur === null) { h('strong', null, kg(p.cible), big); h('span', null, 'à atteindre, aucune pesée sur la période', big); } else if (st.done && st.change !== null) { h('strong', null, `${GT.fmtSigned(st.change)} kg`, big); h('span', null, st.reached ? `objectif de ${kg(p.cible)} atteint` : `fini à ${fmt(Math.abs(rest), 1)} kg de l’objectif`, big); } else if (st.reached || Math.abs(rest) < 0.05) { h('strong', null, kg(cur), big); h('span', null, 'objectif atteint, à tenir', big); } else { h('strong', null, `${fmt(Math.abs(rest), 1)} kg`, big); h('span', null, `encore ${rest > 0 ? 'à prendre' : 'à perdre'}`, big); }
+
+      const early = !st.done && st.weeks < 2, plan = !st.done && p.rythme !== null ? p.depart + p.rythme * st.weeks : null;
+      if (p.depart !== null && cur !== null && Math.abs(p.cible - p.depart) > 0.05) {
+        const pos = (v) => Math.max(0, Math.min(1, (v - p.depart) / (p.cible - p.depart))) * 100, here = pos(st.done && st.reached && st.best ? st.best.poids : cur);
+        const g = h('div', 'goal-track', null, c); g.setAttribute('role', 'img'); g.setAttribute('aria-label', `De ${kg(p.depart)} à ${kg(p.cible)}, parcouru à ${fmt(here)} %`);
+        h('i', 'fill', null, g).style.width = `${here}%`; h('i', 'pin', null, g).style.left = `${here}%`;
+        const ends = h('div', 'goal-ends', null, c), end = (l, v) => { const e = h('span', null, null, ends); h('small', null, l, e); h('b', null, v, e); };
+        end('Départ', kg(p.depart)); end(st.done ? 'À la fin' : `Le ${GT.fmtDate(st.last.t, 'day')}`, kg(cur)); end('Objectif', kg(p.cible));
+        if (plan !== null && !st.reached && now < p.fin) {
+          const gap = (cur - plan) * (p.dir || 1);
+          h('p', 'goal-says', `Le plan prévoit ${kg(plan)} aujourd’hui : ${Math.abs(gap) <= 0.5 ? 'tu es dans les temps.' : `tu as ${fmt(Math.abs(gap), 1)} kg ${gap > 0 ? 'd’avance' : 'de retard'}.`}`, c);
+        }
       }
+      const tiles = h('div', 'goal-tiles', null, c), tile = (l, v, s, cls) => { const e = h('div', null, null, tiles); h('small', null, l, e); h('b', cls || '', v, e); if (s) h('span', null, s, e); };
+      const aim = p.rythme !== null ? `visé ${GT.fmtSigned(p.rythme, 2)}` : '';
+      // Moins de deux semaines de pesées : le rythme et la composition ne veulent encore rien dire
+      if (early) { if (p.rythme !== null) tile('Rythme visé', `${GT.fmtSigned(p.rythme, 2)} kg`, 'par semaine'); } else if (st.rate !== null) tile('Rythme', `${GT.fmtSigned(st.rate, 2)} kg`, `par semaine${aim ? ', ' + aim : ''}`);
+      tile('Séances', fmt(st.perWeek, 1), `par semaine${p.seances ? `, visé ${p.seances}` : ''}`);
+      if (!early && st.fat !== null) tile('Graisse', `${GT.fmtSigned(st.fat)} kg`, '', st.fat < 0 ? 'good' : p.dir > 0 ? '' : 'bad');
+      if (!early && st.lean !== null) tile('Masse maigre', `${GT.fmtSigned(st.lean)} kg`, '', st.lean > 0 ? 'good' : '');
+      if (!st.done && p.fin) tile('Temps restant', plural(Math.ceil((p.fin - now) / (7 * DAY)), 'semaine', 'semaines'));
+      if (p.notes) h('p', 'goal-note', p.notes, c);
     });
   }
   const eventBands = (m, labels = true) => m.events.map((e) => ({ x0: GT.dayStart(e.debut), x1: GT.dayStart(e.fin), name: e.titre, label: labels ? e.titre : '' }));
@@ -457,10 +469,18 @@
     const top = h('div', 'home-cols', null, root), c = h('section', 'week', null, top);
     h('h2', null, 'Cette semaine', c);
     h('p', 'week-n', `${cur.length} sur ${goal} séances`, c);
-    const row = h('div', 'week-slots', null, c);
+    const row = h('div', 'week-slots', null, c), day = (x) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'long' }).format(new Date(x)), name = (cat) => CAT_SHORT[cat] || cat.split(' / ')[0];
+    const prN = (s) => m.prs.filter((p) => p.sid === s.id).length;
+    // Idées pour les cases vides : tes types de séance habituels pas encore faits cette semaine, le plus ancien d'abord
+    const usual = CAT_ORDER.map((cat) => S.filter((s) => s.categorie === cat)).filter((l) => l.filter((s) => s.start > now - 90 * DAY).length >= 3 && !cur.some((s) => s.categorie === l[0].categorie)).map((l) => l[l.length - 1]).sort((a, b) => a.start - b.start);
     for (let i = 0; i < Math.max(goal, cur.length); i++) {
-      const s = cur[i], b = h(s ? 'button' : 'div', 'slot' + (s ? ' on' : ''), null, row);
-      if (s) { b.type = 'button'; b.style.setProperty('--slot', `var(--series-${catSlot(s.categorie)})`); h('b', null, CAT_SHORT[s.categorie] || s.categorie.split(' / ')[0], b); h('span', null, new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'long' }).format(new Date(s.start)), b); b.addEventListener('click', () => openSession(s.id)); } else h('span', null, 'à faire', b);
+      const s = cur[i], idea = s ? null : usual[i - cur.length], ref = s || idea, b = h(ref ? 'button' : 'div', 'slot' + (s ? ' on' : ''), null, row);
+      if (!ref) { h('b', null, 'Au choix', b); h('span', null, 'à faire', b); continue; }
+      const n = s ? prN(s) : 0;
+      b.type = 'button'; b.style.setProperty('--slot', typeColor(ref.categorie)); b.addEventListener('click', () => openSession(ref.id));
+      const top2 = h('span', 'slot-top', null, b); h('i', 'row-dot', null, top2).style.background = typeColor(ref.categorie); h('b', null, name(ref.categorie), top2);
+      h('span', null, s ? `${day(s.start)}${s.duree !== null ? ', ' + minToH(s.duree) : ''}` : `dernière fois ${daysAgo(ref.start, now)}, ${kgOrT(ref.volume)}`, b);
+      h('span', 'slot-fig', s ? `${kgOrT(s.volume)}, ${plural(s.series, 'série', 'séries')}${n ? `, ${plural(n, 'record', 'records')}` : ''}` : 'À faire', b);
     }
     const mo = S.filter((s) => s.start >= GT.monthStart(now)), g = m.goat;
     h('p', 'week-more', `Ce mois-ci : ${plural(mo.length, 'séance', 'séances')} et ${kgOrT(mo.reduce((a, s) => a + s.volume, 0))} soulevés. Au total : ${plural(S.length, 'séance', 'séances')}, ${fmt(g.volume / 1000, 0)} t et ${fmt(g.minutes / 60, 0)} heures.`, c);
@@ -764,8 +784,8 @@
     S.forEach((s) => s.sets.forEach((x) => { if (x.type !== 'échauffement') { grp[x.groupe] = (grp[x.groupe] || 0) + 1; sets++; } }));
     const gd = Object.entries(grp).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v, color: groupColor(k), display: `${fmt(v)} (${fmt((v / sets) * 100)} %)` }));
     panel(root, 'seancesTab', [
-      { k: 'cal', tab: 'Calendrier', name: 'Tes jours d’entraînement', fn: GT.calendar, says: 'Une case par jour, de la couleur du type de séance.',
-        opts: { start: first, end: now, values: cal, byType: true, marked: evIn.length ? (d) => evIn.some((e) => d >= GT.dayStart(e.debut) && d <= GT.dayStart(e.fin)) : null, markedLabel: 'Événement, détaillé en bas de page' } },
+      { k: 'cal', tab: 'Calendrier', name: 'Tes jours d’entraînement', fn: GT.calendar, says: 'Une case par jour. Case claire : repos.',
+        opts: { start: first, end: now, values: cal, byType: true, events: evIn.map((e) => ({ name: e.titre, x0: GT.dayStart(e.debut), x1: GT.dayStart(e.fin) })) }, legend: typeItems(S).map(({ value, ...x }) => x) },
       { k: 'muscles', tab: 'Muscles', name: 'Séries par muscle', fn: GT.hbars, opts: { data: gd, big: true, columns: true }, says: `Sans l’échauffement, ${fmt(sets / weeks)} séries par semaine en moyenne.`, table: () => ({ cols: [{ label: 'Groupe', get: 'label' }, { label: 'Séries', num: true, get: 'value' }, { label: 'Par semaine', num: true, get: (d) => fmt(d.value / weeks, 1) }], rows: gd }) },
     ], { tabs: true, label: 'Vue' });
 
